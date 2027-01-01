@@ -8,10 +8,9 @@ Assessment date: 2027-01-01. Target version: `2.0.0`.
 All implementable scope for 2.0.0 is complete and was validated locally across
 Windows CPython 3.11.1/3.12.16/3.13.18 and Linux containers CPython
 3.11.18/3.12.16/3.13.18, including JSON Schema validation and wheel/sdist
-build-and-install smoke tests. Hosted GitHub Actions execution remains unverified
-due to the owner account's Actions billing lock (left aside at maintainer
-direction), and macOS execution was not available locally. No PyPI credentials were
-configured, so PyPI publication was not attempted.
+build-and-install smoke tests. Hosted GitHub Actions execution and macOS execution
+were not part of this local validation, and remain unverified. No PyPI credentials
+were configured, so PyPI publication was not attempted.
 
 Release page: <https://github.com/kmm405sa-cyber/ctxproof/releases/tag/v2.0.0>
 
@@ -37,7 +36,7 @@ Release page: <https://github.com/kmm405sa-cyber/ctxproof/releases/tag/v2.0.0>
 | Governance/community files | Present | `CODE_OF_CONDUCT.md`, `GOVERNANCE.md`, `SUPPORT.md`, issue forms, PR template, Dependabot config |
 | Examples and integration assets | Present | `examples/*`, `action.yml`, `.pre-commit-hooks.yaml` |
 | Workflow actions pinned | Done in repo | `actions/checkout` v4.2.2 `11bd71901bbe5b1630ceea73d27597364c9af683`; `actions/setup-python` v5.6.0 `a26af69be951a213d495a4c3e4e4022e16d87065` (verified via `git ls-remote`) |
-| Hosted CI workflow executed | **Not verified** | GitHub Actions jobs blocked before start by owner account billing lock; left aside at maintainer direction |
+| Hosted CI workflow executed | **Not verified** | Workflow actions pinned and every command executed locally; remote GitHub Actions execution was not part of this validation |
 | macOS runner execution | **Not verified** | No macOS host available locally; POSIX behavior exercised in Linux containers; macOS 3.12 job is defined but unexecuted |
 | Commits pushed to `main` | Yes | Fast-forward push without force; release commit is the tip of `main` |
 | Git tag `v2.0.0` | Created and pushed | Annotated tag on the release commit (`git show v2.0.0`) |
@@ -66,8 +65,8 @@ Release page: <https://github.com/kmm405sa-cyber/ctxproof/releases/tag/v2.0.0>
 
 ## Known limitations and unverified items carried into release notes
 
-1. Hosted CI did not execute (billing lock); workflow and every workflow command
-   were executed locally instead.
+1. Hosted CI did not execute during this validation; the workflow and every workflow
+   command were executed locally instead.
 2. macOS execution was not available locally; Windows 11 and Linux containers were
    executed. macOS-specific behavior remains unverified until hosted CI runs.
 3. Three symlink-creation tests are skipped on Windows without symlink privilege;
@@ -84,8 +83,8 @@ Release page: <https://github.com/kmm405sa-cyber/ctxproof/releases/tag/v2.0.0>
 
 ## Remaining optional maintainer steps
 
-1. Resolve the GitHub Actions billing lock so the `CI` workflow can run on `main`
-   and tag pushes for independent multi-OS/Python confirmation, including macOS.
+1. Run the `CI` workflow on `main` and version tag pushes for independent
+   multi-OS/Python confirmation, including macOS.
 2. If PyPI distribution is desired, configure PyPI trusted publishing or an API
    token and upload the released wheel and sdist; compare against the release
    `SHA256SUMS`.

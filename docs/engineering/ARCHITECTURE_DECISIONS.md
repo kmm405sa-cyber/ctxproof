@@ -340,8 +340,8 @@ agent templates.
 - Positive: every advertised feature is implemented and tested; no dead UI or
   placeholder services; smaller audit surface.
 - Negative: users expecting dashboard/IDE/App features must wait; line-pattern
-  limits remain for non-Python code; hosted CI execution is unverified on the owner
-  account due to an external billing lock.
+  limits remain for non-Python code; hosted CI execution was not verified in the
+  2.0.0 release validation.
 
 ---
 
@@ -376,13 +376,13 @@ inputs (ANSI, newlines, pipes, backticks, HTML tags, XML control chars).
 **Status:** Accepted (amended after extended local validation and the authorized
 2.0.0 release).
 
-**Context.** The owner's GitHub account was locked for Actions billing during 2.0
-development, so the hosted workflow could not execute. Initially only Windows with
-CPython 3.11 was available locally. Extended validation later added locally
-provisioned CPython 3.12.16 and 3.13.18 on Windows, Linux containers with CPython
-3.11.18, 3.12.16 and 3.13.18, source distribution builds/installs and external JSON
-Schema validation. Hosted CI and macOS still could not be executed. Claiming hosted
-CI success, macOS validation or a signed release would be false.
+**Context.** During 2.0 development the hosted CI workflow did not execute, and
+initially only Windows with CPython 3.11 was available locally. Extended validation
+later added locally provisioned CPython 3.12.16 and 3.13.18 on Windows, Linux
+containers with CPython 3.11.18, 3.12.16 and 3.13.18, source distribution
+builds/installs and external JSON Schema validation. Hosted CI and macOS were still
+not executed. Claiming hosted CI success, macOS validation or a signed release would
+be false.
 
 **Decision.** Validate locally with the full suite across every available Windows and
 Linux CPython 3.11-3.13 runtime, byte-compilation, self-scan, Markdown link check,
@@ -399,6 +399,6 @@ requires credentials and was not attempted.
 
 - Positive: release claims trace to executed commands; limitations are visible in
   the README, report and release records.
-- Negative: hosted CI and macOS remain unverified until the billing lock is resolved
-  and hosted runners execute; the package is available only from the GitHub Release
-  and source repository, not from PyPI.
+- Negative: hosted CI and macOS remain unverified until those runs are executed
+  in a CI environment; the package is available only from the GitHub Release and
+  source repository, not from PyPI.

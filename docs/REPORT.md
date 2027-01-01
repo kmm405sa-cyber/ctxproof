@@ -12,7 +12,7 @@
 | Runtime | Python 3.11+ and Git, zero third-party runtime dependencies |
 | Validation | 313 tests on 6 local configurations (Windows CPython 3.11.1/3.12.16/3.13.18; Linux containers CPython 3.11.18/3.12.16/3.13.18), self-scan, wheel and sdist smoke tests, JSON Schema validation, local benchmark |
 | Release | Git tag `v2.0.0` and GitHub Release with wheel, sdist and `SHA256SUMS`; not published to PyPI |
-| Hosted CI | Workflow pinned and validated locally; execution is blocked on the owner account by a GitHub billing lock (see [RELEASE_READINESS.md](engineering/RELEASE_READINESS.md)) |
+| Hosted CI | Workflow pinned and validated locally; remote execution not verified in this release validation (see [RELEASE_READINESS.md](engineering/RELEASE_READINESS.md)) |
 
 ---
 
@@ -522,10 +522,9 @@ config changes like code.
 Validation was run locally on Windows 11 with CPython 3.11.1, 3.12.16 and 3.13.18
 (Git 2.56.1) and in Linux containers (`python:3.11-slim`, `3.12-slim`, `3.13-slim`;
 CPython 3.11.18, 3.12.16 and 3.13.18; Git 2.47.3) through Docker Desktop 29.10.2.
-Hosted GitHub Actions jobs could not start on the owner account because of a billing
-lock; the workflow file is pinned and reviewed locally but not executed remotely.
-No macOS host was available. Full records are in
-[TEST_RESULTS.md](engineering/TEST_RESULTS.md).
+Hosted GitHub Actions jobs were not executed remotely during this validation; the
+workflow file is pinned and reviewed locally. No macOS host was available. Full
+records are in [TEST_RESULTS.md](engineering/TEST_RESULTS.md).
 
 ### 8.1 Test suite
 
@@ -631,8 +630,7 @@ a project dependency):
   `11bd71901bbe5b1630ceea73d27597364c9af683`, `actions/setup-python` v5.6.0
   `a26af69be951a213d495a4c3e4e4022e16d87065`, verified via `git ls-remote`).
   Every command in the workflow was run locally; the YAML is validated by parsing.
-  Remote execution remains unverified until the account's Actions billing lock is
-  resolved.
+  Remote execution remains unverified.
 - **macOS:** local execution covered Windows 11 and Linux containers on CPython
   3.11-3.13. No macOS host was available, so the macOS 3.12 CI job and
   macOS-specific filesystem behavior remain unverified.
@@ -711,8 +709,9 @@ vulnerabilities. Key limits:
   GitHub App, full taint/data-flow analysis, Tree-sitter or multi-language AST
   parsers, online vulnerability database, automatic SBOM/license analysis,
   in-toto/SLSA signing, remote attestation and a sandboxed plugin ecosystem.
-- **CI hosting.** Hosted GitHub Actions runs depend on the account's billing state;
-  see [RELEASE_READINESS.md](engineering/RELEASE_READINESS.md).
+- **CI hosting.** The repository includes a GitHub Actions workflow for CI use;
+  hosted execution was not part of this local validation, and macOS remains
+  unverified. See [RELEASE_READINESS.md](engineering/RELEASE_READINESS.md).
 - **Sanitized text is not ASCII-only.** Unicode confusables remain possible in
   terminals; HTML consumers embedding reports should apply their own CSP.
 
@@ -752,8 +751,7 @@ Directions, not commitments. Items below are **not** implemented in 2.0.0.
 - Per-path configuration overrides and richer suppression policy.
 - Diff-size guards and streaming for very large repositories.
 - Docs-site link extraction beyond Markdown (reStructuredText, AsciiDoc, HTML).
-- Hosted CI confirmation on macOS and all matrix jobs once GitHub Actions billing is
-  available.
+- Hosted CI confirmation on macOS and all matrix jobs in a hosted CI run.
 
 **Medium term (requires explicit design and trust model)**
 

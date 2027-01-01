@@ -13,8 +13,8 @@ Environments used:
   installed in the container and the repository mounted at `/src`:
   CPython 3.11.18, 3.12.16 and 3.13.18.
 
-Hosted GitHub Actions execution is not included: jobs cannot start on the owner
-account because of an Actions billing lock, and no macOS host was available. Those
+Hosted GitHub Actions execution and macOS execution are not included: the workflow
+was not run remotely during this validation, and no macOS host was available. Those
 items are listed under "Not verified locally".
 
 ## Summary
@@ -214,7 +214,7 @@ Validated real CLI outputs with `Draft202012Validator` and `FormatChecker`:
 
 | Item | Reason | Evidence available |
 |---|---|---|
-| GitHub-hosted CI workflow execution | Owner account locked for GitHub Actions billing; jobs fail before start. Left aside during this validation pass. | Workflow actions pinned to commit SHAs verified with `git ls-remote`; YAML parses; every workflow command executed locally on Windows and Linux containers |
+| GitHub-hosted CI workflow execution | Not executed during this validation pass | Workflow actions pinned to commit SHAs verified with `git ls-remote`; YAML parses; every workflow command executed locally on Windows and Linux containers |
 | macOS execution | No macOS host was available; local hosts were Windows 11 and Linux containers | Tests use cross-platform Python and real git; POSIX behavior was exercised on Linux. The macOS 3.12 CI job is defined but unexecuted |
 | Benchmark on other hardware/OS | Single host (Windows 11, CPython 3.11.1) | [BENCHMARK_RESULTS.md](BENCHMARK_RESULTS.md) explicitly single-host |
 | Independent third-party security audit | Not commissioned | Self-review in [SECURITY_REVIEW.md](SECURITY_REVIEW.md) and [AUDIT_FINDINGS.md](AUDIT_FINDINGS.md) |

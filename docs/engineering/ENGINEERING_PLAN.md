@@ -93,6 +93,6 @@ These are tracked in `IMPLEMENTATION_STATUS.md` and the roadmap section of the r
   `TEST_RESULTS.md`, `BENCHMARK_RESULTS.md` and `RELEASE_READINESS.md`.
 - Release `v2.0.0`: annotated tag pushed and GitHub Release published with wheel,
   sdist and `SHA256SUMS`; not published to PyPI (no credentials configured).
-- GitHub-hosted CI execution could not be verified due to an account billing lock;
-  macOS was not executed locally. Both limits are stated in the README and release
+- GitHub-hosted CI execution was not verified in this release validation; macOS
+  was not executed locally. Both limits are stated in the README and release
   records.

@@ -47,7 +47,7 @@ an independent third-party penetration test or formal audit.
 | F-009 | Medium | Fixed: import graph and impact analysis | JS/TS edges are relative-specifier line patterns only; no call graph or taint |
 | F-010 | Medium | Fixed: HTML and JUnit formats; suppressed findings visible | HTML has inline CSS only; JUnit maps findings to test cases (a reporting convention, not real tests) |
 | F-011 | Medium | Fixed: read-only MCP server, composite action, pre-commit, examples | MCP has no authentication or rate limiting (local stdio); hosted CI unverified |
-| F-012 | Low | Fixed in repository: actions pinned to commit SHAs; workflow reviewed and commands run locally | GitHub Actions execution blocked by owner account billing lock |
+| F-012 | Low | Fixed in repository: actions pinned to commit SHAs; workflow reviewed and commands run locally | Hosted GitHub Actions execution not verified in this validation |
 | F-013 | Low | Partially addressed: release wheel/sdist `SHA256SUMS` published on the GitHub Release; SBOM and signing deferred | SBOM/signing not advertised as available |
 | F-014 | Medium | Fixed: documentation rewritten; link check and self-scan pass | Documentation claims limited to locally executed validation |
 
@@ -116,16 +116,17 @@ an independent third-party penetration test or formal audit.
    3.12.16 and 3.13.18 and in Linux containers with CPython 3.11.18, 3.12.16 and
    3.13.18. The 3 symlink tests skipped on Windows ran and passed on Linux. macOS
    was not executed locally and remains unverified.
-8. **Hosted CI**: GitHub Actions cannot start on the owner account (billing lock).
-   Workflow files are pinned and reviewed locally; remote execution is unverified.
+8. **Hosted CI**: the GitHub Actions workflow was not executed remotely during this
+   validation. Workflow files are pinned and reviewed locally; remote execution
+   remains unverified.
 
 ## Conclusion
 
 All baseline high-severity findings and all high/medium findings found during the
 2.0 hardening pass are fixed and covered by tests, with two accepted/documented
 medium residual risks (`--run-checks` trust requirement and non-signature evidence
-digests) and two unexecuted verification targets (hosted CI, blocked by account
-billing, and macOS, unavailable locally). The project does not claim third-party
+digests) and two unexecuted verification targets (hosted CI and macOS, neither
+executed in the local validation environment). The project does not claim third-party
 audit, formal verification, sandbox isolation or cryptographic authenticity.
 Re-review is recommended whenever a new claim kind, output format, execution path or
 configuration key is added.

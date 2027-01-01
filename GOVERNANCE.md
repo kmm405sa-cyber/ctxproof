@@ -61,8 +61,9 @@ merged into the core package.
   Schema validation, updated release notes and successful review of the release
   checklist in [docs/engineering/RELEASE_READINESS.md](docs/engineering/RELEASE_READINESS.md).
 - Published history is never rewritten. Defects are fixed forward in new commits.
-- Hosted CI status is recorded honestly. When the owner account cannot run GitHub
-  Actions, the release record states which checks were run locally and which were not.
+- Hosted CI status is recorded honestly. When hosted CI does not run as part of a
+  release validation, the release record states which checks were run locally and
+  which were not.
 
 ## Security
 

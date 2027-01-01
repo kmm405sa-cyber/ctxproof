@@ -25,7 +25,7 @@ explicit accepted-risk statement.
 | F-009 | Medium | `depgraph.py`, `cli.py` | No change-impact or dependency graph analysis. | Deterministic import graph (Python AST imports; JS/TS relative-specifier line patterns), `ctxproof graph` JSON/DOT and `ctxproof impact` dependents/tests/docs. | `tests/test_depgraph.py`, `tests/test_cli_v2.py` | fixed |
 | F-010 | Medium | `render.py`, CLI | Only text/JSON/Markdown/SARIF; no HTML/JUnit; suppressions had no audit trail. | Added `html` and `junit` formats; suppressed findings reported separately in JSON, Markdown, HTML and summary counts; risk and suppressed counts in text. | `tests/test_render_v2.py`, `tests/test_suppressions.py`, `tests/test_cli_v2.py` | fixed |
 | F-011 | Medium | Integrations | No MCP server, reusable Action, GitLab/pre-commit examples or agent guidance. | Read-only MCP stdio server with six tools and three protocol revisions; composite `action.yml`; `.pre-commit-hooks.yaml`; examples for GitHub Actions, GitLab CI, pre-commit, contracts and `AGENTS.md`. | `tests/test_mcp.py`, local stdio handshake smoke in `TEST_RESULTS.md`, link check on examples | fixed |
-| F-012 | Low | CI workflow | Actions referenced by mutable major tags; hosted jobs fail to start on the owner account because of a GitHub billing lock. | Pinned `actions/checkout` v4.2.2 (`11bd71901bbe5b1630ceea73d27597364c9af683`) and `actions/setup-python` v5.6.0 (`a26af69be951a213d495a4c3e4e4022e16d87065`), verified with `git ls-remote`; added matrix, compile, self-check and wheel smoke job. | Workflow YAML review and local execution of every workflow command; hosted execution **not possible** on owner account (billing lock) | fixed locally; hosted run unverified |
+| F-012 | Low | CI workflow | Actions referenced by mutable major tags; hosted CI workflow execution was not verified during 2.0 validation. | Pinned `actions/checkout` v4.2.2 (`11bd71901bbe5b1630ceea73d27597364c9af683`) and `actions/setup-python` v5.6.0 (`a26af69be951a213d495a4c3e4e4022e16d87065`), verified with `git ls-remote`; added matrix, compile, self-check and wheel smoke job. | Workflow YAML review and local execution of every workflow command; hosted execution **not verified** in this validation | fixed locally; hosted run unverified |
 | F-013 | Low | Packaging | No release checksums, SBOM or isolated build reproducibility evidence for 2.0. | Isolated `venv` wheel and sdist builds, installs and smoke tests executed and recorded; JSON Schemas validated with `jsonschema` 4.26.0; release wheel/sdist checksums published as `SHA256SUMS` on the GitHub Release. SBOM and signing remain deferred (not advertised as available). | `RELEASE_READINESS.md`, `TEST_RESULTS.md`, GitHub Release assets | deferred (checksums and build evidence done; SBOM/signing deferred) |
 | F-014 | Medium | Documentation | README/report described v1.0.0 only; positioning, features, evidence model and limits were missing. | Rewrote `README.md`, `docs/REPORT.md`, `CHANGELOG.md`, `SECURITY.md`, `CONTRIBUTING.md`; added architecture, threat model, agent workflow, evidence, MCP, ADRs, security review, test/benchmark results, release readiness, governance/support/conduct files and examples. | `python scripts/check_links.py` (no broken relative links), self-scan | fixed |
 
@@ -52,10 +52,9 @@ explicit accepted-risk statement.
   3.11.1, 3.12.16 and 3.13.18, 310 pass and 3 symlink tests skip per run; in Linux
   containers CPython 3.11.18, 3.12.16 and 3.13.18, all 313 pass with 0 skips.
 - F-012: workflow hardening is complete in the repository, but hosted GitHub
-  Actions execution could not be verified because the owner account is locked for
-  Actions billing. Every workflow command and the test matrix were executed locally
-  instead; the item remains externally blocked and is tracked in
-  `RELEASE_READINESS.md`.
+  Actions execution was not verified in this release validation. Every workflow
+  command and the test matrix were executed locally instead; the item remains
+  unverified and is tracked in `RELEASE_READINESS.md`.
 - F-013: isolated wheel and sdist build/install smoke tests, JSON Schema validation
   and release `SHA256SUMS` are complete; SBOM and signing remain deferred. F-024
   and the security-relevant parts of the roadmap (signing, SBOM, sandboxed

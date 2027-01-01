@@ -340,7 +340,7 @@ Use `python` with `["-m", "ctxproof", "-C", "/absolute/path/to/repository", "mcp
 - **GitLab CI:** [examples/gitlab-ci.yml](examples/gitlab-ci.yml) uses `GIT_DEPTH: "0"` so merge-base comparison works.
 - **pre-commit:** [.pre-commit-hooks.yaml](.pre-commit-hooks.yaml) defines the `ctxproof` hook (`--staged --fail-on warning`). Example config: [examples/pre-commit-config.yaml](examples/pre-commit-config.yaml).
 - **Agent guide template:** [examples/AGENTS.md](examples/AGENTS.md) tells coding agents how to produce checkable contracts and honest evidence.
-- The repository workflow [.github/workflows/ci.yml](.github/workflows/ci.yml) pins actions to commit SHAs and defines a 5-entry test matrix (Ubuntu Python 3.11-3.13, Windows 3.12, macOS 3.12) plus a wheel build/install smoke job. Hosted execution is currently blocked on the owner account by a GitHub Actions billing lock and remains unverified; the workflow's test suite was executed locally on Windows CPython 3.11.1/3.12.16/3.13.18 and Linux containers CPython 3.11.18/3.12.16/3.13.18 (313 tests each), and its packaging commands were run locally. See [docs/engineering/RELEASE_READINESS.md](docs/engineering/RELEASE_READINESS.md) for the validation record and unverified items.
+- The repository workflow [.github/workflows/ci.yml](.github/workflows/ci.yml) pins actions to commit SHAs and defines a 5-entry test matrix (Ubuntu Python 3.11-3.13, Windows 3.12, macOS 3.12) plus a wheel build/install smoke job. Hosted GitHub Actions execution was not run as part of the 2.0.0 validation and remains unverified; the workflow's test suite was executed locally on Windows CPython 3.11.1/3.12.16/3.13.18 and Linux containers CPython 3.11.18/3.12.16/3.13.18 (313 tests each), and its packaging commands were run locally. See [docs/engineering/RELEASE_READINESS.md](docs/engineering/RELEASE_READINESS.md) for the validation record and unverified items.
 
 Pin third-party actions to immutable commit SHAs in your own workflows. `ctxproof` never uploads reports or contacts external services; publishing to a job summary or artifact store is your workflow's choice.
 
@@ -393,7 +393,7 @@ Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). The
 - Evidence manifests are content-addressed but unsigned. They detect drift and accidental/tampered edits unless the attacker rewrites the digest; use external signing if you need authenticity.
 - A benign check command can still modify the repository during `agent verify --run-checks`; only `evidence create --run-checks` detects and rejects mutations.
 - Deferred from 2.0.0 and not advertised as available: local web dashboard, VS Code extension, GitHub App, full taint/data-flow analysis, Tree-sitter or other third-party parsers, online vulnerability database, automatic SBOM/license analysis, in-toto/SLSA signing, and sandboxed plugin execution.
-- Hosted CI status for a specific GitHub account depends on that account's Actions availability and billing state. Local validation covered Windows and Linux on Python 3.11-3.13; macOS execution and hosted Actions remain unverified. The project is not published to PyPI.
+- Local validation covered Windows and Linux on Python 3.11-3.13 (six configurations); macOS execution and hosted CI runs were not executed and remain unverified. The project is not published to PyPI.
 
 ---
 

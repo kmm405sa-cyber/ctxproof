@@ -23,9 +23,8 @@ PyPI. Release details are tracked in [RELEASE_READINESS.md](RELEASE_READINESS.md
 - Packaging: isolated wheel and sdist builds, isolated installs and installed-entry
   smoke tests passed; JSON Schemas validated with `jsonschema` 4.26.0 (Draft
   2020-12), negative controls rejected.
-- Hosted CI: not executable on the owner account (GitHub Actions billing lock);
-  workflow pinned, reviewed and every command executed locally. macOS was not
-  executed locally.
+- Hosted CI: not executed during this validation; workflow pinned, reviewed and
+  every command executed locally. macOS was not executed locally.
 
 ## Task Board
 
@@ -66,11 +65,11 @@ PyPI. Release details are tracked in [RELEASE_READINESS.md](RELEASE_READINESS.md
 | Sandboxed plugin ecosystem | Execution security cannot be guaranteed in-process | roadmap, ADR-011 |
 | SBOM and signing artifacts | Deferred packaging/trust hardening; release artifact SHA-256 checksums are generated as `SHA256SUMS` on the GitHub Release | F-013, F-024, `RELEASE_READINESS.md` |
 
-## External blockers and unverified items
+## Unverified items and limitations
 
 | Item | Status | Impact |
 |---|---|---|
-| GitHub Actions hosted runs | Blocked: owner account locked for Actions billing (left aside at maintainer direction) | Workflows not executed remotely. Pinned/reviewed locally; every workflow command was executed locally and the test matrix was reproduced on Windows CPython 3.11.1/3.12.16/3.13.18 and Linux containers CPython 3.11.18/3.12.16/3.13.18. |
+| GitHub Actions hosted runs | Not verified in this validation pass | Workflows not executed remotely. Pinned/reviewed locally; every workflow command was executed locally and the test matrix was reproduced on Windows CPython 3.11.1/3.12.16/3.13.18 and Linux containers CPython 3.11.18/3.12.16/3.13.18. |
 | macOS runtime | Not available locally | macOS-specific behavior and the macOS 3.12 CI job are unexecuted; POSIX behavior and symlink tests were exercised in Linux containers. |
 | PyPI publishing | Not attempted | No PyPI credentials were configured; release artifacts are available from the GitHub Release instead. |
 | Independent third-party security audit | Not commissioned | Security evidence is an internal self-review plus adversarial tests (`SECURITY_REVIEW.md`, `AUDIT_FINDINGS.md`). |

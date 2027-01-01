@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased] - 2.0.0
+## [2.0.0] - 2027-01-01
 
 The independent verification layer for AI-generated code. Version 2.0.0 is a
 backward-compatible feature release: existing v1 commands, rule IDs, config keys,
@@ -82,6 +82,11 @@ additive fields.
 - **Benchmarks and validation scripts:** `scripts/benchmark.py` measures scan and
   digest performance on a disposable repository; results are recorded in
   `docs/engineering/BENCHMARK_RESULTS.md`.
+- **Distribution validation:** test suite executed on Windows CPython
+  3.11.1/3.12.16/3.13.18 and Linux containers CPython 3.11.18/3.12.16/3.13.18;
+  JSON report and evidence schemas validated with `jsonschema` 4.26.0
+  (Draft 2020-12); wheel and source distribution built, installed and smoke-tested
+  in isolated virtual environments.
 
 ### Changed
 
@@ -94,9 +99,10 @@ additive fields.
 - **Git usage** now uses a sanitized environment, a 60-second timeout, bounded output
   capture, `--end-of-options` for revision resolution and rejects revision arguments
   that begin with `-` or contain NUL/newlines.
-- **Test suite** expanded from 113 to 313 tests (310 passing, 3 skipped on Windows) and
-  reorganized security/documentation/git tests into `tests/test_security.py`,
-  `tests/test_documentation.py` and `tests/test_gitio.py`.
+- **Test suite** expanded from 113 to 313 tests and reorganized
+  security/documentation/git tests into `tests/test_security.py`,
+  `tests/test_documentation.py` and `tests/test_gitio.py`. On Windows 310 pass and
+  3 symlink tests skip without symlink privilege; in Linux containers all 313 pass.
 - **Packaging metadata** updated for 2.0.0: description, keywords, classifiers,
   project URLs, `MANIFEST.in`, Python 3.11-3.13 classifiers, zero runtime
   dependencies.
@@ -155,5 +161,6 @@ First stable release.
 - `unittest` test suite (113 tests) with real temporary git repositories, plus a GitHub Actions CI workflow covering Linux, Windows, and macOS.
 - Documentation: README, engineering report, changelog, contributing guide, security policy, and generated banner, architecture, and terminal demo images.
 
-[Unreleased]: https://github.com/kmm405sa-cyber/ctxproof/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/kmm405sa-cyber/ctxproof/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/kmm405sa-cyber/ctxproof/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/kmm405sa-cyber/ctxproof/releases/tag/v1.0.0

@@ -47,8 +47,8 @@ and `docs/REPORT.md`. Final status is tracked in `IMPLEMENTATION_STATUS.md`.
 | 4 | Agent contract and claim verification engine | Agent tests pass | Done: `agent.py`, `test_agent` (18 tests) |
 | 5 | Evidence manifest create/verify | Evidence tests pass | Done: `evidence.py`, `test_evidence` (15 tests) |
 | 6 | HTML/JUnit renderers, CLI commands, MCP stdio server | Renderer/CLI/MCP tests pass | Done: `test_render_v2`, `test_cli_v2`, `test_mcp` |
-| 7 | Documentation, examples, benchmark, release preparation | Self-scan, packaging smoke test | Done locally: docs/examples/schemas/governance written; self-scan 0 errors; wheel build/install smoke passed; benchmark recorded |
-| 8 | Independent audit pass and final report | No open critical/high findings | Done: F-001..F-025 adjudicated; 0 open high/critical; residual risks documented; hosted CI remains externally blocked |
+| 7 | Documentation, examples, benchmark, release preparation | Self-scan, packaging smoke test | Done locally: docs/examples/schemas/governance written; self-scan 0 errors; wheel and sdist build/install smoke tests passed; JSON Schema validation passed; benchmark recorded |
+| 8 | Independent audit pass and final report | No open critical/high findings | Done: F-001..F-025 adjudicated; 0 open high/critical; residual risks documented; hosted CI and macOS remain unverified; tag `v2.0.0` and GitHub Release published |
 
 ## Explicit Non-Goals for 2.0.0
 
@@ -85,8 +85,14 @@ These are tracked in `IMPLEMENTATION_STATUS.md` and the roadmap section of the r
 ## Final Outcome Summary
 
 - 21 rules, 6 output formats, 13 CLI command groups, read-only MCP server with 6 tools.
-- 313 tests collected (310 passing, 3 skipped on Windows) across 31 test modules.
-- Local validation, isolated wheel smoke test and benchmark executed; records in
+- 313 tests across 31 test modules, validated on Windows CPython 3.11.1/3.12.16/3.13.18
+  (310 passed, 3 symlink tests skipped each) and Linux containers CPython
+  3.11.18/3.12.16/3.13.18 (313 passed, 0 skipped each), with 0 failures/errors.
+- Local validation, isolated wheel and sdist build/install smoke tests, JSON Schema
+  validation with `jsonschema` 4.26.0, and benchmark executed; records in
   `TEST_RESULTS.md`, `BENCHMARK_RESULTS.md` and `RELEASE_READINESS.md`.
+- Release `v2.0.0`: annotated tag pushed and GitHub Release published with wheel,
+  sdist and `SHA256SUMS`; not published to PyPI (no credentials configured).
 - GitHub-hosted CI execution could not be verified due to an account billing lock;
-  this is stated in the README and release records.
+  macOS was not executed locally. Both limits are stated in the README and release
+  records.

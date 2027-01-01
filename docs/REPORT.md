@@ -10,7 +10,8 @@
 | Date | January 2027 |
 | License | MIT |
 | Runtime | Python 3.11+ and Git, zero third-party runtime dependencies |
-| Validation | 313 tests (310 passing, 3 skipped on Windows), self-scan, isolated wheel smoke test, local benchmark |
+| Validation | 313 tests on 6 local configurations (Windows CPython 3.11.1/3.12.16/3.13.18; Linux containers CPython 3.11.18/3.12.16/3.13.18), self-scan, wheel and sdist smoke tests, JSON Schema validation, local benchmark |
+| Release | Git tag `v2.0.0` and GitHub Release with wheel, sdist and `SHA256SUMS`; not published to PyPI |
 | Hosted CI | Workflow pinned and validated locally; execution is blocked on the owner account by a GitHub billing lock (see [RELEASE_READINESS.md](engineering/RELEASE_READINESS.md)) |
 
 ---
@@ -74,7 +75,7 @@ What 2.0.0 ships:
 | Graph and impact | Import graph export (JSON/DOT); dependents, related tests and related docs for the current change |
 | Reporting | Six formats: text, JSON (schema 2), Markdown, SARIF 2.1.0, HTML, JUnit XML; multi-dimension risk assessment (`ctxproof-risk-v1`) |
 | Integrations | Read-only MCP stdio server (six tools, three protocol revisions), composite GitHub Action, pre-commit hook, GitLab CI and agent templates |
-| Quality | 313 tests (up from 113), schemas, examples, governance files, ADRs, threat model, security review, benchmark script |
+| Quality | 313 tests (up from 113) validated on Windows and Linux with Python 3.11-3.13, externally validated JSON schemas, wheel and sdist smoke tests, examples, governance files, ADRs, threat model, security review, benchmark script |
 
 Intentionally **not** included in 2.0.0 (documented as deferred, not advertised):
 local web dashboard, VS Code extension, GitHub App, taint/data-flow analysis,
@@ -518,10 +519,13 @@ config changes like code.
 
 ## 8. Validation
 
-All validation was run locally on Windows 11 with Python 3.11.1 and Git 2.56.1.
+Validation was run locally on Windows 11 with CPython 3.11.1, 3.12.16 and 3.13.18
+(Git 2.56.1) and in Linux containers (`python:3.11-slim`, `3.12-slim`, `3.13-slim`;
+CPython 3.11.18, 3.12.16 and 3.13.18; Git 2.47.3) through Docker Desktop 29.10.2.
 Hosted GitHub Actions jobs could not start on the owner account because of a billing
 lock; the workflow file is pinned and reviewed locally but not executed remotely.
-Full records are in [TEST_RESULTS.md](engineering/TEST_RESULTS.md).
+No macOS host was available. Full records are in
+[TEST_RESULTS.md](engineering/TEST_RESULTS.md).
 
 ### 8.1 Test suite
 
@@ -529,10 +533,16 @@ Full records are in [TEST_RESULTS.md](engineering/TEST_RESULTS.md).
 python -m unittest discover -s tests -t . -v
 ```
 
-**313 tests collected: 310 passed, 3 skipped, 0 failures, 0 errors** (about 90
-seconds). The 3 skipped tests create filesystem symlinks, which requires privileges
-not available to the test process on this Windows host; on hosts where symlink
-creation succeeds they execute (Linux and macOS CI runners). Coverage by area:
+**313 tests on each of six configurations**:
+
+- Windows CPython 3.11.1, 3.12.16 and 3.13.18: **310 passed, 3 skipped, 0 failures,
+  0 errors** (89.8 s, 93.0 s and 91.3 s respectively).
+- Linux containers CPython 3.11.18, 3.12.16 and 3.13.18: **313 passed, 0 skipped,
+  0 failures, 0 errors** (about 9.4-9.7 s per run).
+
+The 3 tests skipped on Windows create filesystem symlinks, which requires privileges
+not available to the test process on that host; the same three tests ran and passed
+in the Linux containers. Coverage by area:
 
 | Area | Modules (tests) | Total |
 |---|---|---|
@@ -561,9 +571,10 @@ python scripts/check_links.py
 - The final working-tree self-scan of the 2.0 changes reports **0 errors**, one
   `RSK001` warning (the change itself exceeds the default 15-file/400-line review
   budget), legacy score `95/100 (A)`, risk `15/100 (moderate)`, and exits `0` at
-  `--fail-on error`. After committing, a clean worktree scan reports no findings.
-- All relative Markdown links in tracked documentation are checked by
-  `scripts/check_links.py` (uses `ctxproof.mdlinks`).
+  `--fail-on error`. After committing, a clean worktree scan reports no findings
+  (score `100/100 (A)`).
+- All 24 Markdown files are checked by `scripts/check_links.py` (uses
+  `ctxproof.mdlinks`); no broken relative links were found.
 
 ### 8.3 Packaging and installed entry point
 
@@ -580,13 +591,39 @@ with `python -m pip install --no-deps --no-index`, and smoke-tested:
   returns protocol `2025-06-18`, six tools, and a working `ctxproof_check` call.
 - `evidence create`/`evidence verify` round-trip in the temporary repository returns
   `valid` / `verified` and exit `0`.
-- The wheel (`ctxproof-2.0.0-py3-none-any.whl`, 96,029 bytes, 37 archive entries) is
-  platform-independent (`py3-none-any`), declares no runtime dependencies, and
-  contains the `ctxproof` package modules plus distribution metadata. Docs, schemas,
-  examples, scripts and tests remain in the source repository and are not part of the
-  installed wheel.
+- The wheel (`ctxproof-2.0.0-py3-none-any.whl`, 96,029 bytes from `pip wheel`, 37
+  archive entries) is platform-independent (`py3-none-any`), declares no runtime
+  dependencies, and contains the `ctxproof` package files plus `.dist-info` metadata.
+  Docs, schemas, examples, scripts and tests remain in the source repository and are
+  not part of the installed wheel.
 
-### 8.4 Validation of what could not be run
+A second build with `python -m build --sdist --wheel` in a temporary environment with
+`build` produced a 96,113-byte wheel with the same 37-entry layout and
+`ctxproof-2.0.0.tar.gz` (128 entries). The sdist contains the package source,
+docs (15 files), schemas (2), examples (8), scripts (2), tests (33), `.github` (8),
+top-level governance files, `MANIFEST.in`, `action.yml` and `.pre-commit-hooks.yaml`;
+`PKG-INFO` reports version `2.0.0`, `Requires-Python: >=3.11`, MIT license and no
+runtime requirements. Installing the sdist with `pip install --no-deps` in a fresh
+venv resolved `ctxproof` from that venv's `site-packages`; `ctxproof --version`,
+`rules --json` (21 rules) and a temporary-repository `check` passed.
+
+### 8.4 JSON Schema validation
+
+Both schema files were meta-validated and real CLI outputs were validated with
+`jsonschema` 4.26.0 (Draft 2020-12, `FormatChecker`) in a throwaway environment (not
+a project dependency):
+
+- `report-v2.schema.json`: a JSON report with findings (5 findings, risk `critical`
+  100) and a second report with a config suppression (3 active findings, 2
+  suppressed, risk `moderate` 31) both validated with 0 errors.
+- `evidence-v1.schema.json`: manifests for verdicts `verified` (claim status
+  `verified`), `failed` (claim status `refuted`) and `unverified` (claim status
+  `unverified`) all validated with 0 errors.
+- Negative controls were rejected: invalid finding confidence plus missing
+  `assessment.score` (2 errors), and `digest: "md5:abc"` plus `verdict: "maybe"`
+  (2 errors).
+
+### 8.5 Validation of what could not be run
 
 - **Hosted CI:** the GitHub Actions workflow defines a 5-entry test matrix
   (Ubuntu Python 3.11/3.12/3.13, Windows 3.12, macOS 3.12) plus a packaging job.
@@ -596,12 +633,14 @@ with `python -m pip install --no-deps --no-index`, and smoke-tested:
   Every command in the workflow was run locally; the YAML is validated by parsing.
   Remote execution remains unverified until the account's Actions billing lock is
   resolved.
-- **Other Python versions:** only Python 3.11.1 was available locally. Classifiers
-  declare 3.11-3.13; the code uses only standard-library features available in 3.11+
-  and avoids version-specific syntax, but 3.12/3.13 execution is unverified locally.
-- **Linux/macOS:** local validation used Windows only; symlink tests and shell
-  behavior on POSIX runners are covered by tests designed for both (`os.symlink`,
-  path normalization) but not executed here.
+- **macOS:** local execution covered Windows 11 and Linux containers on CPython
+  3.11-3.13. No macOS host was available, so the macOS 3.12 CI job and
+  macOS-specific filesystem behavior remain unverified.
+- **Independent security audit:** the security review and adversarial tests are an
+  internal self-review; no third-party audit was commissioned.
+- **PyPI publication:** no PyPI credentials were configured, so publication was not
+  attempted. Release artifacts are attached to the GitHub Release (see
+  [RELEASE_READINESS.md](engineering/RELEASE_READINESS.md)).
 
 ---
 
@@ -713,7 +752,8 @@ Directions, not commitments. Items below are **not** implemented in 2.0.0.
 - Per-path configuration overrides and richer suppression policy.
 - Diff-size guards and streaming for very large repositories.
 - Docs-site link extraction beyond Markdown (reStructuredText, AsciiDoc, HTML).
-- Validation on Python 3.12/3.13 and POSIX hosts in hosted CI once available.
+- Hosted CI confirmation on macOS and all matrix jobs once GitHub Actions billing is
+  available.
 
 **Medium term (requires explicit design and trust model)**
 

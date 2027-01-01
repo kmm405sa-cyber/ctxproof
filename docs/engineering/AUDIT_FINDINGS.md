@@ -1,7 +1,9 @@
 # CTXPROOF Audit Findings
 
 Audit date: 2027-01-01. Baseline: v1.0.0 at commit `eb8458a`. Final review: 2.0.0
-working tree, validated locally on Windows 11 (Python 3.11.1, Git 2.56.1).
+working tree, validated locally on Windows 11 (Python 3.11.1, 3.12.16 and 3.13.18,
+Git 2.56.1) and in Linux containers (Python 3.11.18, 3.12.16 and 3.13.18, Git
+2.47.3).
 
 Status values: `fixed` (implemented and covered by tests), `accepted` (risk
 understood and documented), `deferred` (explicitly postponed, not advertised as
@@ -12,7 +14,7 @@ explicit accepted-risk statement.
 
 | ID | Severity | Component | Finding | Remediation implemented | Evidence | Status |
 |---|---|---|---|---|---|---|
-| F-001 | High | `context.py`, `gitio.py`, `paths.py`, `evidence.py` | File reads and untracked-file inspection followed symlinks, so a repository entry could point outside the working tree and be read as repository content. | `repo_path` resolves real paths and requires containment under the repository root; `Context.read_text` and untracked change collection skip escaping links; worktree digest records symlink targets without following and marks escaping links separately; writes resolve containment. | `tests/test_paths.py` (containment, escaping symlink skips, 2 skipped where symlink creation is not permitted on Windows), `tests/test_context.py`, `tests/test_evidence.py`, `tests/test_cli.py` | fixed |
+| F-001 | High | `context.py`, `gitio.py`, `paths.py`, `evidence.py` | File reads and untracked-file inspection followed symlinks, so a repository entry could point outside the working tree and be read as repository content. | `repo_path` resolves real paths and requires containment under the repository root; `Context.read_text` and untracked change collection skip escaping links; worktree digest records symlink targets without following and marks escaping links separately; writes resolve containment. | `tests/test_paths.py` (containment, escaping symlink skips; 2 symlink tests skipped where symlink creation is not permitted on Windows and passed in Linux containers), `tests/test_context.py`, `tests/test_evidence.py`, `tests/test_cli.py` | fixed |
 | F-002 | High | `gitio.py` | Git subprocesses had no timeout and inherited environment variables that could redirect repository paths or external diff drivers; revision arguments were not guarded against option injection. | Sanitized `git_env`, 60 s timeout, bounded temp-file stdout capture (64 MiB) and stderr (64 KiB), `--no-ext-diff --no-textconv --no-color`, NUL/newline/leading-dash rejection for refs, `--end-of-options` for `rev-parse`/`merge-base`, no shell. | `tests/test_gitio.py` (env stripping, redirect ignored, oversize stdout rejected, timeout, missing git, option-injection refs) | fixed |
 | F-003 | High | `render.py`, `textsafe.py` | Repository-controlled text (paths, labels, messages, contract statements) reached terminals and Markdown raw, allowing ANSI/bidi injection, code-span breakout and future HTML injection. | `clean_inline` strips C0/C1, format/bidi and surrogate code points and collapses separators; text, agent and evidence outputs sanitize untrusted values; Markdown escapes prose/tables and sizes code fences dynamically; HTML escapes all dynamic values with no scripts or external resources; JUnit uses ElementTree with XML-invalid characters removed; SARIF JSON-encodes and URI-quotes. | `tests/test_textsafe.py`, `tests/test_render.py`, `tests/test_render_v2.py`, `tests/test_agent.py`, `tests/test_evidence.py` (tampered verdict/reason) | fixed |
 | F-004 | High | Product scope | No independent verification model for AI-agent work: no contracts, claims, evidence binding or verdicts. | Added `ctxproof/agent.py` (TOML contracts, six deterministic claim kinds, three-state claims, verdict rules, renderers) and `ctxproof/evidence.py` (state binding, manifest create/load/verify). CLI: `agent verify`, `agent template`, `evidence create`, `evidence verify`. | `tests/test_agent.py` (18 tests), `tests/test_evidence.py` (15 tests), `tests/test_cli_v2.py` | fixed |
@@ -24,7 +26,7 @@ explicit accepted-risk statement.
 | F-010 | Medium | `render.py`, CLI | Only text/JSON/Markdown/SARIF; no HTML/JUnit; suppressions had no audit trail. | Added `html` and `junit` formats; suppressed findings reported separately in JSON, Markdown, HTML and summary counts; risk and suppressed counts in text. | `tests/test_render_v2.py`, `tests/test_suppressions.py`, `tests/test_cli_v2.py` | fixed |
 | F-011 | Medium | Integrations | No MCP server, reusable Action, GitLab/pre-commit examples or agent guidance. | Read-only MCP stdio server with six tools and three protocol revisions; composite `action.yml`; `.pre-commit-hooks.yaml`; examples for GitHub Actions, GitLab CI, pre-commit, contracts and `AGENTS.md`. | `tests/test_mcp.py`, local stdio handshake smoke in `TEST_RESULTS.md`, link check on examples | fixed |
 | F-012 | Low | CI workflow | Actions referenced by mutable major tags; hosted jobs fail to start on the owner account because of a GitHub billing lock. | Pinned `actions/checkout` v4.2.2 (`11bd71901bbe5b1630ceea73d27597364c9af683`) and `actions/setup-python` v5.6.0 (`a26af69be951a213d495a4c3e4e4022e16d87065`), verified with `git ls-remote`; added matrix, compile, self-check and wheel smoke job. | Workflow YAML review and local execution of every workflow command; hosted execution **not possible** on owner account (billing lock) | fixed locally; hosted run unverified |
-| F-013 | Low | Packaging | No release checksums, SBOM or isolated build reproducibility evidence for 2.0. | Isolated `venv` wheel build/install smoke test executed and recorded; source distribution self-scan and local checks recorded. Checksums, SBOM and signing remain deferred (not advertised as available). | `RELEASE_READINESS.md`, `TEST_RESULTS.md` | deferred |
+| F-013 | Low | Packaging | No release checksums, SBOM or isolated build reproducibility evidence for 2.0. | Isolated `venv` wheel and sdist builds, installs and smoke tests executed and recorded; JSON Schemas validated with `jsonschema` 4.26.0; release wheel/sdist checksums published as `SHA256SUMS` on the GitHub Release. SBOM and signing remain deferred (not advertised as available). | `RELEASE_READINESS.md`, `TEST_RESULTS.md`, GitHub Release assets | deferred (checksums and build evidence done; SBOM/signing deferred) |
 | F-014 | Medium | Documentation | README/report described v1.0.0 only; positioning, features, evidence model and limits were missing. | Rewrote `README.md`, `docs/REPORT.md`, `CHANGELOG.md`, `SECURITY.md`, `CONTRIBUTING.md`; added architecture, threat model, agent workflow, evidence, MCP, ADRs, security review, test/benchmark results, release readiness, governance/support/conduct files and examples. | `python scripts/check_links.py` (no broken relative links), self-scan | fixed |
 
 ## Findings discovered during 2.0 hardening review (F-015 to F-025)
@@ -46,13 +48,17 @@ explicit accepted-risk statement.
 ## Verification summary
 
 - All F-001 to F-011, F-014 to F-022 fixes are covered by automated tests or direct
-  command evidence listed above. The full suite has 313 tests (310 passing, 3
-  skipped on Windows due to symlink privileges).
+  command evidence listed above. The full suite has 313 tests: on Windows CPython
+  3.11.1, 3.12.16 and 3.13.18, 310 pass and 3 symlink tests skip per run; in Linux
+  containers CPython 3.11.18, 3.12.16 and 3.13.18, all 313 pass with 0 skips.
 - F-012: workflow hardening is complete in the repository, but hosted GitHub
   Actions execution could not be verified because the owner account is locked for
-  Actions billing. It remains externally blocked and is tracked in
+  Actions billing. Every workflow command and the test matrix were executed locally
+  instead; the item remains externally blocked and is tracked in
   `RELEASE_READINESS.md`.
-- F-013, F-024 and the security-relevant parts of the roadmap (signing, SBOM,
-  sandboxed execution) remain deferred and are not advertised as available.
+- F-013: isolated wheel and sdist build/install smoke tests, JSON Schema validation
+  and release `SHA256SUMS` are complete; SBOM and signing remain deferred. F-024
+  and the security-relevant parts of the roadmap (signing, SBOM, sandboxed
+  execution) remain deferred and are not advertised as available.
 - No open critical or high findings remain in the reviewed scope; accepted residual
   risks are documented in `SECURITY_REVIEW.md` and `docs/THREAT_MODEL.md`.

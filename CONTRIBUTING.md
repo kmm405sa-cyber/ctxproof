@@ -146,8 +146,9 @@ inputs. Never include matched secret values in a finding.
 - See [GOVERNANCE.md](GOVERNANCE.md) for decision making and release policy.
 - Pull requests use the repository template and must describe compatibility and
   security impact.
-- Releases require local tests, a self-scan at `--fail-on error`, a wheel build and
-  installed-entry-point smoke test; evidence is recorded in `docs/engineering/`.
+- Releases require local tests, a self-scan at `--fail-on error`, wheel and source
+  distribution builds with installed-entry-point smoke tests, JSON Schema validation
+  and updated release notes; evidence is recorded in `docs/engineering/`.
 
 ## Reporting issues
 

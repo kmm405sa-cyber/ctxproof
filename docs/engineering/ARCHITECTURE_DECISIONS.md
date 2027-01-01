@@ -373,21 +373,32 @@ inputs (ANSI, newlines, pipes, backticks, HTML tags, XML control chars).
 
 ## ADR-013: Release and verification process records limits honestly
 
-**Status:** Accepted.
+**Status:** Accepted (amended after extended local validation and the authorized
+2.0.0 release).
 
 **Context.** The owner's GitHub account was locked for Actions billing during 2.0
-development, so the hosted workflow could not execute. Claiming hosted CI success,
-multi-Python validation, or a signed release would be false.
+development, so the hosted workflow could not execute. Initially only Windows with
+CPython 3.11 was available locally. Extended validation later added locally
+provisioned CPython 3.12.16 and 3.13.18 on Windows, Linux containers with CPython
+3.11.18, 3.12.16 and 3.13.18, source distribution builds/installs and external JSON
+Schema validation. Hosted CI and macOS still could not be executed. Claiming hosted
+CI success, macOS validation or a signed release would be false.
 
-**Decision.** Validate locally with the full test suite, byte-compilation,
-self-scan, Markdown link check, isolated wheel build/install smoke tests and the
-benchmark script. Record exact commands and results in `TEST_RESULTS.md`,
-`BENCHMARK_RESULTS.md` and `RELEASE_READINESS.md`. State clearly that hosted CI
-runs, Python 3.12/3.13 and POSIX execution were not run locally. Do not create
-release tags or GitHub releases without maintainer authorization.
+**Decision.** Validate locally with the full suite across every available Windows and
+Linux CPython 3.11-3.13 runtime, byte-compilation, self-scan, Markdown link check,
+isolated wheel and source distribution build/install smoke tests, JSON Schema
+validation with a temporary dev-only engine, and the benchmark script. Record exact
+commands and results in `TEST_RESULTS.md`, `BENCHMARK_RESULTS.md` and
+`RELEASE_READINESS.md`. State clearly that hosted CI runs and macOS execution are
+unverified. Do not create release tags or GitHub releases without maintainer
+authorization; authorization for 2.0.0 was given, so annotated tag `v2.0.0` and a
+GitHub Release with wheel, sdist and `SHA256SUMS` were published. PyPI publication
+requires credentials and was not attempted.
 
 **Consequences.**
 
-- Positive: release claims trace to executed commands; limitations are visible.
-- Negative: release readiness is conditional on the maintainer accepting local
-  evidence or re-running CI once the billing lock is resolved.
+- Positive: release claims trace to executed commands; limitations are visible in
+  the README, report and release records.
+- Negative: hosted CI and macOS remain unverified until the billing lock is resolved
+  and hosted runners execute; the package is available only from the GitHub Release
+  and source repository, not from PyPI.

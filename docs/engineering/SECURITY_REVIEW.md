@@ -17,7 +17,9 @@ an independent third-party penetration test or formal audit.
 4. Ran a hardening pass after the first full test run, which identified F-015 to
    F-025; fixed items received tests.
 5. Ran the repository self-scan, byte-compilation, Markdown link check, isolated
-   wheel install smoke test and MCP stdio smoke test.
+   wheel and sdist install smoke tests, JSON Schema validation (jsonschema 4.26.0)
+   and MCP stdio smoke test; the test suite was executed on Windows CPython
+   3.11.1/3.12.16/3.13.18 and Linux containers CPython 3.11.18/3.12.16/3.13.18.
 
 ## Trust boundaries reviewed
 
@@ -34,7 +36,7 @@ an independent third-party penetration test or formal audit.
 
 | ID | Severity | Outcome | Residual risk |
 |---|---|---|---|
-| F-001 | High | Fixed: repository-contained real-path checks for reads, untracked collection, evidence worktree digest and writes; escaping symlinks skipped/recorded | Symlink tests skipped on Windows host without symlink privilege; TOCTOU races with a concurrent local attacker are not fully eliminated |
+| F-001 | High | Fixed: repository-contained real-path checks for reads, untracked collection, evidence worktree digest and writes; escaping symlinks skipped/recorded | Symlink tests skip on Windows without symlink privilege but ran and passed in Linux containers; TOCTOU races with a concurrent local attacker are not fully eliminated |
 | F-002 | High | Fixed: sanitized git env, timeout, bounded capture, ref validation, `--end-of-options` | Installed `git`, `PATH` and non-diff `.git/config` behavior are trusted |
 | F-003 | High | Fixed: `clean_inline` for terminal/agent/evidence text; Markdown/HTML/XML/SARIF escaping; tests with ANSI, bidi, pipes, backticks, tags, XML controls | Unicode confusables remain; HTML embedders should apply their own CSP |
 | F-004 | High | Fixed: agent contracts and evidence manifests implemented and tested | Contract quality is author-controlled; evidence is not signed |
@@ -46,7 +48,7 @@ an independent third-party penetration test or formal audit.
 | F-010 | Medium | Fixed: HTML and JUnit formats; suppressed findings visible | HTML has inline CSS only; JUnit maps findings to test cases (a reporting convention, not real tests) |
 | F-011 | Medium | Fixed: read-only MCP server, composite action, pre-commit, examples | MCP has no authentication or rate limiting (local stdio); hosted CI unverified |
 | F-012 | Low | Fixed in repository: actions pinned to commit SHAs; workflow reviewed and commands run locally | GitHub Actions execution blocked by owner account billing lock |
-| F-013 | Low | Deferred: no checksums/SBOM/signing | Not advertised as available |
+| F-013 | Low | Partially addressed: release wheel/sdist `SHA256SUMS` published on the GitHub Release; SBOM and signing deferred | SBOM/signing not advertised as available |
 | F-014 | Medium | Fixed: documentation rewritten; link check and self-scan pass | Documentation claims limited to locally executed validation |
 
 ## Hardening findings added during this review
@@ -110,9 +112,10 @@ an independent third-party penetration test or formal audit.
    can consume CPU within size caps.
 6. **Concurrency**: state is sampled during verification; concurrent local writes
    cause stale results (fail closed) but TOCTOU windows are not eliminated.
-7. **Platform coverage**: local validation ran on Windows/Python 3.11 only. POSIX
-   symlink behavior and Python 3.12/3.13 grammar paths are covered by tests designed
-   for them but were not executed here.
+7. **Platform coverage**: local validation ran on Windows with CPython 3.11.1,
+   3.12.16 and 3.13.18 and in Linux containers with CPython 3.11.18, 3.12.16 and
+   3.13.18. The 3 symlink tests skipped on Windows ran and passed on Linux. macOS
+   was not executed locally and remains unverified.
 8. **Hosted CI**: GitHub Actions cannot start on the owner account (billing lock).
    Workflow files are pinned and reviewed locally; remote execution is unverified.
 
@@ -121,7 +124,8 @@ an independent third-party penetration test or formal audit.
 All baseline high-severity findings and all high/medium findings found during the
 2.0 hardening pass are fixed and covered by tests, with two accepted/documented
 medium residual risks (`--run-checks` trust requirement and non-signature evidence
-digests) and one externally blocked verification item (hosted CI). The project does
-not claim third-party audit, formal verification, sandbox isolation or cryptographic
-authenticity. Re-review is recommended whenever a new claim kind, output format,
-execution path or configuration key is added.
+digests) and two unexecuted verification targets (hosted CI, blocked by account
+billing, and macOS, unavailable locally). The project does not claim third-party
+audit, formal verification, sandbox isolation or cryptographic authenticity.
+Re-review is recommended whenever a new claim kind, output format, execution path or
+configuration key is added.

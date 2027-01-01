@@ -56,10 +56,10 @@ merged into the core package.
 - Releases follow [Semantic Versioning](https://semver.org/) and are documented in
   [CHANGELOG.md](CHANGELOG.md).
 - Only the maintainer creates version tags and publishes releases.
-- A release requires: passing local test suite, self-scan at `--fail-on error`, a
-  wheel build and installed-entry-point smoke test, updated release notes and
-  successful review of the release checklist in
-  [docs/engineering/RELEASE_READINESS.md](docs/engineering/RELEASE_READINESS.md).
+- A release requires: passing local test suite, self-scan at `--fail-on error`,
+  wheel and source distribution builds with installed-entry-point smoke tests, JSON
+  Schema validation, updated release notes and successful review of the release
+  checklist in [docs/engineering/RELEASE_READINESS.md](docs/engineering/RELEASE_READINESS.md).
 - Published history is never rewritten. Defects are fixed forward in new commits.
 - Hosted CI status is recorded honestly. When the owner account cannot run GitHub
   Actions, the release record states which checks were run locally and which were not.

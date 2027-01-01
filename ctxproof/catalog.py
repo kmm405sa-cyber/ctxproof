@@ -1,0 +1,185 @@
+"""Rule catalog: the single source of truth for rule IDs, severities and fixes."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+SEVERITY_ORDER: dict[str, int] = {"info": 1, "warning": 2, "error": 3}
+SEVERITY_LABEL: dict[str, str] = {"info": "INFO", "warning": "WARN", "error": "ERROR"}
+SEVERITY_WEIGHT: dict[str, int] = {"error": 15, "warning": 5, "info": 1}
+
+CATEGORY_TITLES: dict[str, str] = {
+    "security": "Security & secrets",
+    "documentation": "Documentation & context",
+    "tests": "Tests",
+    "hygiene": "Code hygiene",
+    "risk": "Change risk",
+    "dependencies": "Dependencies",
+    "repository": "Repository",
+}
+
+_PREFIX_TO_CATEGORY: tuple[tuple[str, str], ...] = (
+    ("REPO", "repository"),
+    ("DOC", "documentation"),
+    ("TST", "tests"),
+    ("QLT", "hygiene"),
+    ("RSK", "risk"),
+    ("DEP", "dependencies"),
+    ("SP", "security"),
+)
+
+
+@dataclass(frozen=True)
+class RuleDef:
+    """Definition of a single deterministic rule."""
+
+    id: str
+    title: str
+    severity: str
+    summary: str
+    fix: str
+
+    @property
+    def category(self) -> str:
+        """Return the rule family key derived from the rule ID prefix."""
+
+        for prefix, category in _PREFIX_TO_CATEGORY:
+            if self.id.startswith(prefix):
+                return category
+        raise ValueError(f"unknown rule prefix: {self.id}")
+
+    @property
+    def category_title(self) -> str:
+        """Return the human-readable family name."""
+
+        return CATEGORY_TITLES[self.category]
+
+
+_DEFS: tuple[RuleDef, ...] = (
+    RuleDef(
+        "SP001",
+        "Hardcoded secret in added line",
+        "error",
+        "Detects credential formats and secret-like assignments in added lines without echoing the value.",
+        "Remove the credential from the change and load it from the environment or a secret manager.",
+    ),
+    RuleDef(
+        "SP002",
+        "Sensitive file changed",
+        "error",
+        "Flags changes to files that usually hold credentials (.env, private keys, credential stores).",
+        "Remove the sensitive file from the change and keep secrets outside the repository.",
+    ),
+    RuleDef(
+        "SP003",
+        "High-entropy secret-like value",
+        "warning",
+        "Warns when a long, high-entropy literal is assigned to a secret-like name.",
+        "Confirm the value is not a credential; if it is, load it from the environment.",
+    ),
+    RuleDef(
+        "DOC001",
+        "Broken relative Markdown link",
+        "error",
+        "Checks that relative links and images in changed Markdown files resolve to existing repository paths.",
+        "Fix the link target or add the missing file.",
+    ),
+    RuleDef(
+        "DOC002",
+        "Docs reference removed symbol",
+        "warning",
+        "Flags documentation that still mentions a symbol removed by the change.",
+        "Update the documentation to match the new public interface.",
+    ),
+    RuleDef(
+        "DOC003",
+        "Code changed without documentation update",
+        "info",
+        "Reminds authors to update docs when source files change.",
+        "Update the README or docs when behavior or interfaces change.",
+    ),
+    RuleDef(
+        "DOC004",
+        "Removed CLI flag still in docs",
+        "warning",
+        "Flags a removed command-line flag that documentation still advertises.",
+        "Remove or update the documented flag.",
+    ),
+    RuleDef(
+        "DOC005",
+        "Deleted file still linked from docs",
+        "warning",
+        "Finds Markdown links that still point at a file deleted or moved by the change.",
+        "Update or remove the link to the removed path.",
+    ),
+    RuleDef(
+        "TST001",
+        "Source changed without matching test",
+        "warning",
+        "Warns when a changed source module has no corresponding test file in the repository.",
+        "Add a test file that follows the naming convention for this language.",
+    ),
+    RuleDef(
+        "TST002",
+        "Test file deleted",
+        "warning",
+        "Flags deleted test files (or test files renamed to non-test paths) so dropped coverage is deliberate.",
+        "Replace the deleted coverage or document why the tests are no longer needed.",
+    ),
+    RuleDef(
+        "QLT001",
+        "Merge conflict marker added",
+        "error",
+        "Detects unresolved merge conflict markers in added lines.",
+        "Resolve the conflict and remove the marker before committing.",
+    ),
+    RuleDef(
+        "QLT002",
+        "Placeholder or TODO marker added",
+        "warning",
+        "Detects TODO/FIXME/HACK/XXX markers and unimplemented stubs in added code.",
+        "Resolve the marker before merge or track it in an issue.",
+    ),
+    RuleDef(
+        "QLT003",
+        "Debug statement added",
+        "warning",
+        "Detects debugger statements and breakpoints left in added code.",
+        "Remove the debug statement before merging.",
+    ),
+    RuleDef(
+        "RSK001",
+        "Large change",
+        "warning",
+        "Warns when a change exceeds the configured file or changed-line limits.",
+        "Split the change into smaller, reviewable units.",
+    ),
+    RuleDef(
+        "DEP001",
+        "Lockfile changed without manifest",
+        "info",
+        "Notes when a dependency lockfile changes without its manifest in the same change.",
+        "Check that the lockfile update is intentional and the manifest reflects it.",
+    ),
+    RuleDef(
+        "REPO001",
+        "README missing",
+        "warning",
+        "Reports a repository that has no root README file.",
+        "Add a README that explains what the project does and how to use it.",
+    ),
+)
+
+RULES: dict[str, RuleDef] = {rule.id: rule for rule in _DEFS}
+
+
+def get_rule(rule_id: str) -> RuleDef:
+    """Return the rule definition for ``rule_id``."""
+
+    return RULES[rule_id]
+
+
+def rules_in_display_order() -> list[RuleDef]:
+    """Return all rules ordered by severity (highest first), then ID."""
+
+    return sorted(RULES.values(), key=lambda r: (-SEVERITY_ORDER[r.severity], r.id))

@@ -1,0 +1,59 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ctxproof"
+dynamic = ["version"]
+description = "Offline, context-aware verification for code changes: secrets, docs drift, missing tests and review risk in one deterministic, zero-dependency CLI."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Riv0Labs" }]
+keywords = [
+    "cli",
+    "code-quality",
+    "code-review",
+    "developer-tools",
+    "documentation",
+    "git",
+    "offline",
+    "pre-commit",
+    "python",
+    "secrets-detection",
+    "static-analysis",
+    "zero-dependencies",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Natural Language :: English",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Software Development :: Quality Assurance",
+    "Topic :: Software Development :: Version Control :: Git",
+    "Topic :: Security",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/kmm405sa-cyber/ctxproof"
+Repository = "https://github.com/kmm405sa-cyber/ctxproof"
+Issues = "https://github.com/kmm405sa-cyber/ctxproof/issues"
+Changelog = "https://github.com/kmm405sa-cyber/ctxproof/blob/main/CHANGELOG.md"
+Documentation = "https://github.com/kmm405sa-cyber/ctxproof/blob/main/docs/REPORT.md"
+
+[project.scripts]
+ctxproof = "ctxproof.cli:main"
+
+[tool.setuptools]
+packages = ["ctxproof", "ctxproof.rules"]
+
+[tool.setuptools.dynamic]
+version = { attr = "ctxproof.__version__" }

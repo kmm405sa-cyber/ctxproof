@@ -1,0 +1,23 @@
+# Example ctxproof configuration (schema 2).
+# Copy to .ctxproof.toml at the repository root.
+
+[ctxproof]
+# profile = "default"          # default | strict | security | lightweight
+# fail_on = "error"            # CLI --fail-on and CTXPROOF_FAIL_ON take precedence over this file
+# baseline = ".ctxproof-baseline.json"
+ignore = []
+exclude = [
+  "dist/*",
+  "build/*",
+  "vendor/*",
+]
+max_files = 15
+max_lines = 400
+
+# A documented, reviewable suppression with an optional path, fingerprint and expiry date.
+# [[ctxproof.suppress]]
+# rule = "DOC003"
+# path = "legacy/*"
+# reason = "Legacy module is scheduled for removal; docs update tracked in issue 123"
+# expires = "2027-12-31"
+# fingerprint = "0123456789abcdef"   # optional, from JSON output

@@ -1,0 +1,29 @@
+# Example agent contract (schema 1).
+# Copy to .ctxproof-contract.toml in your repository and adapt the claims.
+# Run: ctxproof agent verify --run-checks   (only with trusted contracts)
+#      ctxproof evidence create --run-checks
+
+schema = 1
+
+[task]
+id = "docs-readme-update"
+title = "Update the README"
+description = "Document the new verification workflow in the root README."
+
+[[claims]]
+id = "C1"
+statement = "The root README exists"
+kind = "file_exists"
+path = "README.md"
+
+[[claims]]
+id = "C2"
+statement = "The README was changed by this task"
+kind = "file_changed"
+path = "README.md"
+
+[[claims]]
+id = "C3"
+statement = "Documentation was updated"
+kind = "docs_updated"
+path = "README.md"

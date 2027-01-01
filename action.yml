@@ -1,0 +1,70 @@
+name: ctxproof
+description: Offline, deterministic verification of code changes and agent claims.
+author: Riv0Labs
+branding:
+  icon: shield
+  color: green
+
+inputs:
+  directory:
+    description: Repository directory to verify, relative to the workspace.
+    required: false
+    default: "."
+  base:
+    description: Git ref to diff against from the merge-base (for example origin/main). Cannot be combined with staged.
+    required: false
+    default: ""
+  staged:
+    description: Set to "true" to verify staged changes only. Cannot be combined with base.
+    required: false
+    default: "false"
+  profile:
+    description: Rule profile (default, strict, security or lightweight).
+    required: false
+    default: ""
+  fail-on:
+    description: Lowest severity that fails the step (error, warning, info or never).
+    required: false
+    default: "error"
+  format:
+    description: Output format (text, markdown, json, sarif, html or junit).
+    required: false
+    default: "markdown"
+  output:
+    description: Optional output path, relative to the workspace.
+    required: false
+    default: ""
+  config:
+    description: Optional configuration path instead of .ctxproof.toml.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Run ctxproof
+      shell: bash
+      env:
+        CTXPROOF_ACTION_PATH: ${{ github.action_path }}
+        INPUT_DIRECTORY: ${{ inputs.directory }}
+        INPUT_BASE: ${{ inputs.base }}
+        INPUT_STAGED: ${{ inputs.staged }}
+        INPUT_PROFILE: ${{ inputs.profile }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_FORMAT: ${{ inputs.format }}
+        INPUT_OUTPUT: ${{ inputs.output }}
+        INPUT_CONFIG: ${{ inputs.config }}
+      run: |
+        set -euo pipefail
+        if [ -n "$INPUT_BASE" ] && [ "$INPUT_STAGED" = "true" ]; then
+          echo "ctxproof: error: 'base' and 'staged' inputs cannot be combined" >&2
+          exit 2
+        fi
+        args=(-C "$INPUT_DIRECTORY" check --color never --fail-on "$INPUT_FAIL_ON" --format "$INPUT_FORMAT")
+        if [ -n "$INPUT_BASE" ]; then args+=(--base "$INPUT_BASE"); fi
+        if [ "$INPUT_STAGED" = "true" ]; then args+=(--staged); fi
+        if [ -n "$INPUT_PROFILE" ]; then args+=(--profile "$INPUT_PROFILE"); fi
+        if [ -n "$INPUT_CONFIG" ]; then args+=(--config "$INPUT_CONFIG"); fi
+        if [ -n "$INPUT_OUTPUT" ]; then args+=(--output "$INPUT_OUTPUT"); fi
+        export PYTHONPATH="$CTXPROOF_ACTION_PATH${PYTHONPATH:+:$PYTHONPATH}"
+        python -m ctxproof "${args[@]}"

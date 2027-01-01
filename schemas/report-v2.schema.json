@@ -1,0 +1,226 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/kmm405sa-cyber/ctxproof/main/schemas/report-v2.schema.json",
+  "title": "ctxproof report (schema 2)",
+  "description": "Machine-readable output of `ctxproof check --format json` and the `ctxproof_check` MCP tool.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "tool",
+    "version",
+    "schema",
+    "repository",
+    "diff",
+    "summary",
+    "assessment",
+    "analysis",
+    "findings",
+    "suppressed"
+  ],
+  "properties": {
+    "tool": { "const": "ctxproof" },
+    "version": { "type": "string" },
+    "schema": { "const": 2 },
+    "repository": { "type": "string" },
+    "diff": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "label"],
+      "properties": {
+        "mode": { "type": "string", "enum": ["worktree", "staged", "base", "range"] },
+        "label": { "type": "string" }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "files",
+        "added",
+        "removed",
+        "errors",
+        "warnings",
+        "infos",
+        "score",
+        "grade",
+        "fail_on",
+        "result",
+        "profile",
+        "suppressed",
+        "risk_score",
+        "risk_level"
+      ],
+      "properties": {
+        "files": { "type": "integer", "minimum": 0 },
+        "added": { "type": "integer", "minimum": 0 },
+        "removed": { "type": "integer", "minimum": 0 },
+        "errors": { "type": "integer", "minimum": 0 },
+        "warnings": { "type": "integer", "minimum": 0 },
+        "infos": { "type": "integer", "minimum": 0 },
+        "score": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "grade": { "type": "string", "enum": ["A", "B", "C", "D", "F"] },
+        "fail_on": { "type": "string", "enum": ["error", "warning", "info", "never"] },
+        "result": { "type": "string", "enum": ["pass", "fail"] },
+        "profile": { "type": "string" },
+        "suppressed": { "type": "integer", "minimum": 0 },
+        "risk_score": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "risk_level": { "type": "string", "enum": ["low", "moderate", "high", "critical"] }
+      }
+    },
+    "assessment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "methodology",
+        "score",
+        "level",
+        "highest_dimension",
+        "affected_dimensions",
+        "dimensions",
+        "drivers"
+      ],
+      "properties": {
+        "methodology": { "const": "ctxproof-risk-v1" },
+        "score": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "level": { "type": "string", "enum": ["low", "moderate", "high", "critical"] },
+        "highest_dimension": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "affected_dimensions": { "type": "integer", "minimum": 0, "maximum": 6 },
+        "dimensions": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "security",
+            "correctness",
+            "tests",
+            "documentation",
+            "hygiene",
+            "supply_chain"
+          ],
+          "properties": {
+            "security": { "type": "integer", "minimum": 0, "maximum": 100 },
+            "correctness": { "type": "integer", "minimum": 0, "maximum": 100 },
+            "tests": { "type": "integer", "minimum": 0, "maximum": 100 },
+            "documentation": { "type": "integer", "minimum": 0, "maximum": 100 },
+            "hygiene": { "type": "integer", "minimum": 0, "maximum": 100 },
+            "supply_chain": { "type": "integer", "minimum": 0, "maximum": 100 }
+          }
+        },
+        "drivers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["dimension", "risk", "findings", "breakdown"],
+            "properties": {
+              "dimension": {
+                "type": "string",
+                "enum": [
+                  "security",
+                  "correctness",
+                  "tests",
+                  "documentation",
+                  "hygiene",
+                  "supply_chain"
+                ]
+              },
+              "risk": { "type": "integer", "minimum": 0, "maximum": 100 },
+              "findings": { "type": "integer", "minimum": 1 },
+              "breakdown": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["error", "warning", "info"],
+                "properties": {
+                  "error": { "type": "integer", "minimum": 0 },
+                  "warning": { "type": "integer", "minimum": 0 },
+                  "info": { "type": "integer", "minimum": 0 }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "analysis": {
+      "type": "object",
+      "description": "Analysis coverage metadata. Keys are additive; unknown keys may appear in future 2.x releases.",
+      "properties": {
+        "languages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["language", "level", "files"],
+            "properties": {
+              "language": { "type": "string" },
+              "level": { "type": "string" },
+              "files": { "type": "integer", "minimum": 0 }
+            }
+          }
+        },
+        "unregistered_files": { "type": "integer", "minimum": 0 },
+        "rules_enabled": { "type": "array", "items": { "type": "string" } },
+        "expired_suppressions": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": true
+    },
+    "findings": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/finding" }
+    },
+    "suppressed": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["finding", "source", "reason"],
+        "properties": {
+          "finding": { "$ref": "#/$defs/finding" },
+          "source": { "type": "string", "enum": ["config", "baseline"] },
+          "reason": { "type": "string" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rule",
+        "severity",
+        "category",
+        "title",
+        "file",
+        "line",
+        "message",
+        "fix",
+        "confidence",
+        "fingerprint"
+      ],
+      "properties": {
+        "rule": { "type": "string", "pattern": "^[A-Z]{3}[0-9]{3}$" },
+        "severity": { "type": "string", "enum": ["error", "warning", "info"] },
+        "category": {
+          "type": "string",
+          "enum": [
+            "security",
+            "documentation",
+            "tests",
+            "hygiene",
+            "syntax",
+            "risk",
+            "dependencies",
+            "repository"
+          ]
+        },
+        "title": { "type": "string" },
+        "file": { "type": ["string", "null"] },
+        "line": { "type": ["integer", "null"], "minimum": 1 },
+        "message": { "type": "string" },
+        "fix": { "type": "string" },
+        "confidence": { "type": "string", "enum": ["low", "medium", "high"] },
+        "fingerprint": { "type": "string", "pattern": "^[0-9a-f]{16}$" }
+      }
+    }
+  }
+}

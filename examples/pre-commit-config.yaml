@@ -1,0 +1,21 @@
+# Example .pre-commit-config.yaml using ctxproof as a local system hook.
+# Install it with: python -m pip install . && pre-commit install
+repos:
+  - repo: local
+    hooks:
+      - id: ctxproof
+        name: ctxproof
+        entry: ctxproof check --staged --fail-on warning --color never
+        language: system
+        pass_filenames: false
+        always_run: true
+        require_serial: true
+
+# To consume the hook from the ctxproof repository instead, replace the local
+# hook above with a remote repository entry, pinned to a release tag:
+#
+# repos:
+#   - repo: https://github.com/kmm405sa-cyber/ctxproof
+#     rev: v2.0.0
+#     hooks:
+#       - id: ctxproof

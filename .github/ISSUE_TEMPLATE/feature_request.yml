@@ -1,0 +1,45 @@
+name: Feature request
+description: Propose a rule, workflow improvement, integration or documentation change.
+title: "feat: "
+labels: ["enhancement", "triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What verification problem are you trying to solve? Describe the context and why current behavior is insufficient.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: What should ctxproof do? Include example input and expected output where possible.
+    validations:
+      required: true
+  - type: dropdown
+    id: constraints
+    attributes:
+      label: Compatibility considerations
+      description: Core features must remain offline, deterministic and free of third-party runtime dependencies.
+      options:
+        - Works within zero-dependency, offline, read-only defaults
+        - Requires opt-in execution or new trust assumptions
+        - Requires a new integration or packaging surface
+        - Unsure
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Existing commands, rules or external tools you have considered.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I checked the documentation and existing issues first.
+          required: true
+        - label: I understand that deferred product ideas are tracked in the roadmap and may not be accepted into the core.
+          required: true

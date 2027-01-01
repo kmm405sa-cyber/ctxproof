@@ -1,0 +1,73 @@
+name: Bug report
+description: Report a reproducible defect in ctxproof.
+title: "bug: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug. Do not include real credentials or other sensitive data in issues, logs or fixtures. Security vulnerabilities belong in private vulnerability reporting, not public issues.
+  - type: input
+    id: version
+    attributes:
+      label: ctxproof version
+      description: Output of `ctxproof --version`.
+      placeholder: "ctxproof 2.0.0"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Operating system, Python version and Git version.
+      placeholder: "Windows 11, Python 3.11.1, git 2.56.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Rule or finding quality
+        - CLI or output format
+        - Configuration, profiles, baseline or suppressions
+        - Agent contracts or verification
+        - Evidence manifest creation or verification
+        - MCP server
+        - Packaging or installation
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction
+      description: Commands and the smallest repository layout or synthetic fixture that reproduces the problem. Use fake values only.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include exit code and relevant sanitized output.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and documentation first.
+          required: true
+        - label: I removed secrets, tokens and private data from the report.
+          required: true
+        - label: This is not a security vulnerability (those are reported privately as described in SECURITY.md).
+          required: true

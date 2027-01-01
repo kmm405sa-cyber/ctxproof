@@ -1,0 +1,158 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/kmm405sa-cyber/ctxproof/main/schemas/evidence-v1.schema.json",
+  "title": "ctxproof evidence manifest (schema 1)",
+  "description": "State-bound, content-addressed verification record written by `ctxproof evidence create`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "kind",
+    "tool",
+    "repository",
+    "state",
+    "contract",
+    "verdict",
+    "verification",
+    "scan",
+    "digest"
+  ],
+  "properties": {
+    "schema": { "const": 1 },
+    "kind": { "const": "ctxproof-evidence" },
+    "tool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version"],
+      "properties": {
+        "name": { "const": "ctxproof" },
+        "version": { "type": "string" }
+      }
+    },
+    "repository": { "type": "string" },
+    "state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "head",
+        "worktree_digest",
+        "diff_mode",
+        "diff_label",
+        "diff_sha256",
+        "files_considered"
+      ],
+      "properties": {
+        "head": {
+          "description": "Full HEAD commit hash, or null for an unborn branch.",
+          "type": ["string", "null"]
+        },
+        "worktree_digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "diff_mode": { "type": "string", "enum": ["worktree", "staged", "base", "range"] },
+        "diff_label": { "type": "string" },
+        "diff_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "files_considered": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "contract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "sha256", "path"],
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "path": { "type": ["string", "null"] }
+      }
+    },
+    "verdict": { "type": "string", "enum": ["verified", "failed", "unverified"] },
+    "verification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["contract", "verdict", "summary", "claims"],
+      "properties": {
+        "contract": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "title", "sha256"],
+          "properties": {
+            "id": { "type": "string" },
+            "title": { "type": "string" },
+            "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+          }
+        },
+        "verdict": { "type": "string", "enum": ["verified", "failed", "unverified"] },
+        "summary": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["verified", "refuted", "unverified", "total", "required"],
+          "properties": {
+            "verified": { "type": "integer", "minimum": 0 },
+            "refuted": { "type": "integer", "minimum": 0 },
+            "unverified": { "type": "integer", "minimum": 0 },
+            "total": { "type": "integer", "minimum": 1 },
+            "required": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "claims": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "kind", "statement", "required", "status", "reason", "evidence"],
+            "properties": {
+              "id": { "type": "string" },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "file_changed",
+                  "file_exists",
+                  "symbol_defined",
+                  "test_passes",
+                  "docs_updated",
+                  "no_findings"
+                ]
+              },
+              "statement": { "type": "string" },
+              "required": { "type": "boolean" },
+              "status": { "type": "string", "enum": ["verified", "refuted", "unverified"] },
+              "reason": { "type": "string" },
+              "evidence": { "type": "object", "additionalProperties": true }
+            }
+          }
+        }
+      }
+    },
+    "scan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "result",
+        "score",
+        "grade",
+        "fail_on",
+        "profile",
+        "errors",
+        "warnings",
+        "infos",
+        "suppressed"
+      ],
+      "properties": {
+        "result": { "type": "string", "enum": ["pass", "fail"] },
+        "score": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "grade": { "type": "string", "enum": ["A", "B", "C", "D", "F"] },
+        "fail_on": { "type": "string", "enum": ["error", "warning", "info", "never"] },
+        "profile": { "type": "string" },
+        "errors": { "type": "integer", "minimum": 0 },
+        "warnings": { "type": "integer", "minimum": 0 },
+        "infos": { "type": "integer", "minimum": 0 },
+        "suppressed": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "digest": {
+      "description": "SHA-256 of the canonical JSON of the manifest without this field. Integrity only, not a signature.",
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    }
+  }
+}

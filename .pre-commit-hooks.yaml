@@ -1,0 +1,8 @@
+- id: ctxproof
+  name: ctxproof
+  description: Verify staged changes with ctxproof (offline, deterministic, read-only).
+  entry: ctxproof check --staged --fail-on warning --color never
+  language: python
+  pass_filenames: false
+  always_run: true
+  require_serial: true

@@ -1,0 +1,29 @@
+# Example contract that declares one executable check.
+# WARNING: --run-checks executes the declared command with your privileges and
+# without a sandbox. Only run contracts you trust. Command output is discarded.
+
+schema = 1
+
+[task]
+id = "docs-and-tests"
+title = "Update documentation and run the test suite"
+description = "The README changed and the repository test suite passes."
+
+[[claims]]
+id = "C1"
+statement = "Documentation was updated"
+kind = "docs_updated"
+path = "README.md"
+
+[[claims]]
+id = "C2"
+statement = "The unit test suite passes"
+kind = "test_passes"
+command = ["python", "-m", "unittest", "discover", "-s", "tests", "-t", "."]
+timeout = 180
+
+[[claims]]
+id = "C3"
+statement = "No blocking error findings remain in the change"
+kind = "no_findings"
+severity = "error"

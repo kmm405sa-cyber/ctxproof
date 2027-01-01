@@ -1,0 +1,37 @@
+# Example workflow using the repository's composite action from a checked-out copy.
+# If ctxproof lives in another repository, replace `uses: ./` with a pinned
+# release reference such as `kmm405sa-cyber/ctxproof@v2.0.0` once published.
+name: Verify
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  ctxproof:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Run ctxproof
+        uses: ./
+        with:
+          base: origin/${{ github.base_ref }}
+          fail-on: error
+          format: markdown
+          output: ctxproof.md
+
+      - name: Publish job summary
+        if: always()
+        run: cat ctxproof.md >> "$GITHUB_STEP_SUMMARY"

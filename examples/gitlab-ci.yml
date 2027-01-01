@@ -1,0 +1,27 @@
+# Example GitLab CI job for merge request verification.
+# GIT_DEPTH must be 0 so the merge-base with the target branch is available.
+stages:
+  - verify
+
+ctxproof:
+  stage: verify
+  image: python:3.12-slim
+  variables:
+    GIT_DEPTH: "0"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  before_script:
+    - apt-get update && apt-get install -y --no-install-recommends git > /dev/null
+    - python -m pip install --no-cache-dir .
+  script:
+    - >-
+      python -m ctxproof check
+      --base "$CI_MERGE_REQUEST_DIFF_BASE_SHA"
+      --fail-on error
+      --format markdown
+      --output ctxproof.md
+      --color never
+  artifacts:
+    when: always
+    paths:
+      - ctxproof.md

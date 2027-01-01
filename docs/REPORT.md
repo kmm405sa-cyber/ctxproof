@@ -407,7 +407,7 @@ Dogfooding with `--fail-on error` rather than a stricter threshold is intentiona
 - The full `unittest` suite (113 tests) passed on Windows with Python 3.11.1.
 - A realistic sample repository ("acme-orders") with a broken documentation link, a Stripe live key, a TODO marker, and a new source module without a test produced the expected four findings and a score of 60/100 (grade D), as shown in the [demo image](../assets/demo.png) and described in the README.
 - The packaged CLI was installed with pip into an isolated virtual environment and smoke-tested for version, catalog, explanation, and check commands.
-- All Markdown links in this repository were checked with `ctxproof check` itself.
+- All relative Markdown links and images in this repository were checked with `ctxproof check` itself.
 
 ---
 

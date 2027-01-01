@@ -258,7 +258,7 @@ The score is informational; pass/fail is decided only by `--fail-on`.
 ## How it works
 
 <p align="center">
-  <img src="assets/architecture.png" alt="ctxproof architecture: git diff sources feed a parser, context-aware rule engine, report builder, and five outputs" width="100%" />
+  <img src="assets/architecture.png" alt="ctxproof architecture: git diff sources feed a parser, context-aware rule engine, report builder, and four outputs" width="100%" />
 </p>
 
 1. **Collect** — `gitio` runs read-only git commands for the selected mode (`worktree`, `staged`, `base`, or `range`) and adds untracked files as new file changes.

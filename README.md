@@ -1,42 +1,34 @@
 <p align="center">
-  <img src="assets/banner.png" alt="ctxproof — offline, context-aware verification for every code change" width="100%" />
+  <img src="assets/banner.png" alt="ctxproof - offline verification for AI-generated and human code" width="100%" />
 </p>
 
 <p align="center">
   <a href="https://github.com/kmm405sa-cyber/ctxproof/blob/main/pyproject.toml"><img src="https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&amp;logoColor=white" alt="Python 3.11+" /></a>
   <img src="https://img.shields.io/badge/runtime%20dependencies-0-2ea44f" alt="Zero runtime dependencies" />
-  <a href="#design-principles"><img src="https://img.shields.io/badge/network-offline-2ea44f" alt="Offline by design" /></a>
+  <a href="#security-and-privacy"><img src="https://img.shields.io/badge/network-offline-2ea44f" alt="Offline by design" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License" /></a>
 </p>
 
-**ctxproof** is an offline, zero-dependency command-line gate that verifies a code change against its context. It reads a git diff, inspects the surrounding repository, and reports where the change and the codebase disagree: leaked credentials, stale documentation, missing tests, leftover TODO markers, oversized reviews, unreviewed lockfile churn, and repository hygiene gaps. One deterministic score, one exit code, four output formats.
+# The Independent Verification Layer for AI-Generated Code
 
-No account. No network calls. No repository code is executed. No dependency tree to audit.
+**Trust the evidence, not the agent.**
+
+`ctxproof` is an offline, deterministic verification CLI for code changes and AI-agent work. It checks a git diff against repository context, verifies task claims against evidence instead of agent statements, produces state-bound evidence manifests, and gates changes with exit codes and stable reports.
+
+No account. No telemetry. No network calls. No third-party runtime dependencies. No repository code is executed unless you explicitly opt in with `--run-checks` for a contract you trust.
 
 ---
 
 ## Why ctxproof
 
-Writing code is no longer the bottleneck — verifying it is.
+AI coding agents make changes quickly and describe them confidently. The description is not proof. `ctxproof` gives reviewers and pipelines a cheap, local way to ask:
 
-- **66%** of developers say AI-generated answers are *"almost right, but not quite"*, and **45.2%** say debugging AI-generated code is more time-consuming than writing it themselves ([Stack Overflow 2025](https://survey.stackoverflow.co/2025/ai/)).
-- **48%** say they trust AI when they can easily validate the answers; only **16%** extend that trust to most tasks that are not important work decisions ([Stack Overflow 2026](https://survey.stackoverflow.co/2026/ai/)).
-- **93%** say knowing where an answer came from matters when deciding whether to trust it, and the context they rank most important is project goals (**85%**) followed by the code and documentation itself (**73%**) ([Stack Overflow 2026](https://survey.stackoverflow.co/2026/knowledge/)).
-- AI's primary role is as an *amplifier*, magnifying an organization's existing strengths and weaknesses ([DORA 2025](https://dora.dev/research/2025/dora-report/)).
-- Pull requests created rose **20.4%** year over year while comments on commits fell **27%** — review attention is not keeping pace with code volume ([GitHub Octoverse 2025](https://github.blog/news-insights/octoverse/octoverse-a-new-developer-joins-github-every-second-as-ai-leads-typescript-to-1/)).
-- **28.6 million** new secrets were detected in public GitHub commits in 2025, up **34%** year over year, with AI-assisted commits leaking secrets at roughly **2×** the baseline ([GitGuardian 2026](https://www.gitguardian.com/state-of-secrets-sprawl-report-2026)).
+- **Is the change safe?** Secrets, sensitive files, dangerous execution, disabled TLS verification and Python syntax errors are checked before review.
+- **Is it complete?** Missing tests, skipped tests, stale docs, broken links, removed symbols and dependency drift are reported with file and line evidence.
+- **Is the claim true?** A task contract declares checkable claims. Each claim becomes `verified`, `refuted` or `unverified` from deterministic repository state - not from what an agent says it did.
+- **Does the evidence still match the code?** Evidence manifests bind the contract digest, claim results, scan summary, HEAD and worktree content. Any later edit makes the manifest stale.
 
-`ctxproof` closes the gap at the cheapest possible point: a fast, local check that asks whether a change is **explained, tested, safe, and consistent with the repository around it**.
-
----
-
-## Demo
-
-<p align="center">
-  <img src="assets/demo.png" alt="ctxproof terminal demo showing documentation, secret, hygiene, and test findings" width="100%" />
-</p>
-
-The report is produced by running `ctxproof check` against a real working tree with four deliberate problems: a broken documentation link, a Stripe live key, a TODO marker, and a new source module without a matching test.
+The background evidence on why verification matters is in [docs/REPORT.md](docs/REPORT.md#2-problem-analysis).
 
 ---
 
@@ -45,169 +37,246 @@ The report is produced by running `ctxproof check` against a real working tree w
 **Requirements:** Python 3.11 or newer and Git.
 
 ```bash
-# Run straight from source — nothing to install
+# Run from source without installing
 git clone https://github.com/kmm405sa-cyber/ctxproof.git
 cd ctxproof
-python -m ctxproof check
+python -m ctxproof check --color never
 
-# Or install the `ctxproof` command with pip / pipx
-pip install git+https://github.com/kmm405sa-cyber/ctxproof.git
+# Or install the ctxproof command
+python -m pip install .
 ctxproof --version
 ```
 
-Then run it inside any git repository:
+Run it inside any git repository:
 
 ```bash
 ctxproof check
-```
-
-New to the tool? Print the help, browse the catalog, or inspect a single rule:
-
-```bash
-ctxproof --help
+ctxproof doctor
 ctxproof rules
-ctxproof explain SP001
 ```
+
+Example output from a modified Python module with a TODO marker, no matching test, and no documentation change:
+
+```text
+ctxproof v2.0.0 · independent verification
+
+  Repository demo
+  Diff       working tree vs HEAD
+  Changes    1 file, +2 -1
+
+  WARN   QLT002  Placeholder or TODO marker added
+    src/orders.py:2  placeholder marker 'TODO' added
+    fix  Resolve the marker before merge or track it in an issue.
+
+  WARN   TST001  Source changed without matching test
+    src/orders.py    no matching test file found for 'orders.py'
+    fix  Add a test file that follows the naming convention for this language.
+
+  INFO   DOC003  Code changed without documentation update
+    repository       1 source file(s) changed without a documentation update (src/orders.py)
+    fix  Update the README or docs when behavior or interfaces change.
+
+  ────────────────────────────────────────────────────────────────────
+  Summary  0 errors · 2 warnings · 1 info
+  Risk      moderate 31/100 — moderate risk driven by hygiene (1 warning), tests (1 warning), documentation (1 info)
+  Score    89/100 (B)   Result  PASS (fail-on: error)
+```
+
+The default threshold is `error`, so this run exits `0`. `--profile strict` or `--fail-on warning` makes it exit `1` without changing the measured findings.
 
 ---
 
-## Usage
+## Verify agent work
 
-### 1. Verify uncommitted work
-
-```bash
-ctxproof check
-```
-
-Compares the working tree with `HEAD`. Staged changes, unstaged edits, and untracked files are all included.
-
-### 2. Gate staged changes before a commit
-
-```bash
-ctxproof check --staged --fail-on warning
-```
-
-Compares the index with `HEAD` — ideal for a pre-commit hook.
-
-### 3. Verify a feature branch or pull request
+### 1. Scan the change
 
 ```bash
 ctxproof check --base origin/main --format markdown --output ctxproof.md
 ```
 
-Checks everything reachable from the merge-base with the base ref, including working-tree edits and untracked files.
+The default `worktree` mode includes staged, unstaged and untracked files. `--staged` checks the index. `--base REF` checks from the merge-base to the working tree. `--range SPEC` passes a range directly to `git diff`.
 
-### 4. Verify a commit range
+### 2. Make the agent state checkable claims
+
+A contract is a TOML file, normally `.ctxproof-contract.toml`. Start with `ctxproof agent template -o .ctxproof-contract.toml` and add one or more `[[claims]]` tables:
+
+```toml
+schema = 1
+
+[task]
+id = "orders-validation"
+title = "Add order validation"
+description = "Reject non-positive order totals and cover the change with tests."
+
+[[claims]]
+id = "C1"
+statement = "validate_order is defined in src/orders.py"
+kind = "symbol_defined"
+path = "src/orders.py"
+symbol = "validate_order"
+
+[[claims]]
+id = "C2"
+statement = "The documentation was updated"
+kind = "docs_updated"
+path = "docs/*.md"
+
+[[claims]]
+id = "C3"
+statement = "The test suite passes"
+kind = "test_passes"
+command = ["python", "-m", "unittest", "discover", "-s", "tests"]
+timeout = 120
+
+[[claims]]
+id = "C4"
+statement = "No blocking findings remain"
+kind = "no_findings"
+severity = "error"
+```
+
+Verify claims without executing any command:
 
 ```bash
-ctxproof check --range v1.2.0..HEAD --format json
+ctxproof agent verify --contract .ctxproof-contract.toml --format json
 ```
 
-Passes the range directly to `git diff` (two-dot and three-dot ranges both work).
+If a trusted contract declares `test_passes`, permit execution explicitly:
 
-### 5. Use it as a CI gate
-
-```yaml
-name: ctxproof
-
-on: [pull_request]
-
-permissions:
-  contents: read
-
-jobs:
-  verify:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: pip install git+https://github.com/kmm405sa-cyber/ctxproof.git
-      - name: Run ctxproof
-        run: >-
-          ctxproof check --base origin/${{ github.base_ref }} --fail-on error
-          --format markdown --output ctxproof.md
-      - name: Publish job summary
-        if: always()
-        run: cat ctxproof.md >> "$GITHUB_STEP_SUMMARY"
+```bash
+ctxproof agent verify --contract .ctxproof-contract.toml --run-checks
 ```
 
-### Command reference
+- Claim statuses are `verified`, `refuted` and `unverified`. Required claims determine the verdict: any refuted required claim gives `failed`; otherwise any unverified required claim gives `unverified`; otherwise `verified`.
+- `test_passes` commands never run without `--run-checks`. They run without a shell, with output discarded, and with a timeout. They are **not sandboxed** and run with your privileges.
+- Exit codes: `0` verified, `1` failed or unverified, `2` invalid usage, git, configuration, contract or evidence error.
 
-| Command / option | Description |
+Supported claim kinds: `file_changed`, `file_exists`, `symbol_defined`, `test_passes`, `docs_updated`, `no_findings`. Details are in [docs/AGENT_WORKFLOW.md](docs/AGENT_WORKFLOW.md).
+
+### 3. Create and verify evidence
+
+```bash
+ctxproof evidence create --run-checks
+ctxproof evidence verify
+```
+
+`evidence create` writes `.ctxproof/evidence.json` containing the contract digest, every claim result, the scan summary, the repository state (`HEAD`, worktree digest and diff digest) and a manifest self-digest. Exit code `0` means the manifest was written, whatever the verdict; `evidence verify` is the gate:
+
+| `evidence verify` result | Exit code |
 |---|---|
-| `ctxproof check` | Verify the working tree against `HEAD` (default) |
-| `--staged` | Verify the index against `HEAD` |
-| `--base REF` | Verify everything since the merge-base with `REF` |
-| `--range SPEC` | Verify a range passed to `git diff` (for example `main..HEAD`) |
-| `--format text\|json\|markdown\|sarif` | Output format (default: `text`) |
-| `--fail-on error\|warning\|info\|never` | Lowest severity that fails the run (default: `error`) |
-| `--color auto\|always\|never` / `--no-color` | ANSI color control for text output |
-| `-o, --output PATH` | Write the report to a file instead of stdout |
-| `--config PATH` | Use a specific config file instead of `.ctxproof.toml` |
-| `-C, --directory PATH` | Run as if `ctxproof` started in `PATH` |
-| `ctxproof rules [--json]` | List the full rule catalog |
-| `ctxproof explain RULE_ID` | Show details and remediation for one rule |
-| `ctxproof init [--force]` | Create a starter `.ctxproof.toml` |
+| Manifest integrity valid, state current, verdict `verified` | `0` |
+| Manifest valid and current, but verdict `failed` or `unverified` | `1` |
+| Manifest invalid, tampered, stale, missing, or a usage/contract error | `2` |
+
+The manifest digest detects corruption and edits. It is **not** a cryptographic signature and does not prove who produced the manifest. See [docs/EVIDENCE.md](docs/EVIDENCE.md).
+
+---
+
+## Command reference
+
+| Command | Purpose |
+|---|---|
+| `ctxproof check` (alias `scan`) | Verify a change set. Modes: default worktree, `--staged`, `--base REF`, `--range SPEC`. Options: `--profile`, `--fail-on error\|warning\|info\|never`, `--baseline PATH`, `--config PATH`, `--format`, `-o/--output`, `--color auto\|always\|never`, `--no-color` |
+| `ctxproof baseline` | Record current findings as fingerprints in `.ctxproof-baseline.json` (or `-o PATH`) |
+| `ctxproof rules [--json]` | List all 21 rules with severity, category, confidence and title |
+| `ctxproof explain RULE_ID` | Show summary, fix guidance and suppression syntax for one rule |
+| `ctxproof init [--force]` | Create a starter schema 2 `.ctxproof.toml` |
+| `ctxproof doctor [--json]` | Report Python, Git, repository, config and language capability status |
+| `ctxproof graph [--format json\|dot]` | Export the import graph (Python AST; JS/TS relative imports) |
+| `ctxproof impact [--format text\|json] [--depth N]` | Show dependents, related tests and related docs for the current change |
+| `ctxproof agent template [-o PATH]` | Write an annotated contract template |
+| `ctxproof agent verify [--run-checks] [--format text\|json\|markdown]` | Evaluate contract claims and render a verdict |
+| `ctxproof evidence create [--run-checks] [-o PATH] [--format text\|json]` | Create a state-bound evidence manifest (default `.ctxproof/evidence.json`) |
+| `ctxproof evidence verify [PATH] [--contract PATH] [--format text\|json]` | Verify manifest integrity, state binding and verdict |
+| `ctxproof mcp [--config PATH]` | Start the read-only MCP stdio server |
+
+Global option `-C PATH` runs as if `ctxproof` started in `PATH`. Use `ctxproof --help` or `ctxproof COMMAND --help` for complete flags.
 
 ### Exit codes
 
 | Code | Meaning |
 |---|---|
-| `0` | No findings at or above the `--fail-on` threshold |
-| `1` | One or more findings at or above the threshold |
-| `2` | Usage, git, or configuration error |
+| `0` | Success: no findings at or above the threshold; or agent/evidence verdict `verified` |
+| `1` | Findings met the threshold; or verdict is `failed` / `unverified` |
+| `2` | Usage, Git, configuration, profile, contract, baseline or evidence error |
 
 ---
 
 ## What it checks
 
-Sixteen deterministic rules across seven families. Every rule reads the diff plus the repository snapshot; nothing is guessed from commit messages or network services.
+Twenty-one deterministic rules across eight categories. Confidence is shown per rule; line-oriented rules are not full semantic analyzers.
 
-| Rule | Severity | Family | What it catches |
-|---|---|---|---|
-| `SP001` | error | Security & secrets | Credential formats and secret-like assignments in added lines (value never echoed) |
-| `SP002` | error | Security & secrets | Changes to `.env*`, private keys, keystores, and credential stores |
-| `SP003` | warning | Security & secrets | Long, high-entropy literals assigned to key-like names |
-| `DOC001` | error | Documentation & context | Broken relative Markdown links and images in changed docs (case-exact) |
-| `DOC002` | warning | Documentation & context | Docs that still mention a symbol removed by the change |
-| `DOC003` | info | Documentation & context | Source changed without a documentation update |
-| `DOC004` | warning | Documentation & context | Docs that still advertise a removed CLI flag |
-| `DOC005` | warning | Documentation & context | Unchanged docs still linking to deleted or moved files |
-| `TST001` | warning | Tests | Changed source module with no matching test file in the repository |
-| `TST002` | warning | Tests | Deleted test files, or tests renamed to non-test paths |
-| `QLT001` | error | Code hygiene | Unresolved merge conflict markers |
-| `QLT002` | warning | Code hygiene | TODO / FIXME / HACK / XXX markers and unimplemented stubs |
-| `QLT003` | warning | Code hygiene | Debugger statements and breakpoints (`breakpoint()`, `debugger;`, `pdb`, `binding.pry`, …) |
-| `RSK001` | warning | Change risk | Changes above the configured file or line limits (defaults: 15 files, 400 lines) |
-| `DEP001` | info | Dependencies | Lockfile changed without its manifest (`package-lock.json` → `package.json`, `go.sum` → `go.mod`, `packages.lock.json` → `*.csproj`, …) |
-| `REPO001` | warning | Repository | Repository with no root README |
+| Rule | Severity | Confidence | Category | What it catches |
+|---|---|---|---|---|
+| `SP001` | error | high | security | Credential formats (cloud keys, tokens, JWT, private key headers, Slack/Discord webhook URLs, URL embedded credentials) and secret-like assignments in added lines; matched values are never echoed |
+| `SP002` | error | high | security | Non-deletion changes to `.env*` files, private key files, keystores and credential stores; content is not read |
+| `SP003` | warning | medium | security | High-entropy quoted literals assigned to secret-like names outside docs and tests |
+| `SEC001` | error | high | security | Added `eval`/`exec`, `new Function`, unsafe YAML load, unsafe pickle/marshal deserialization, `os.system`/`os.popen`, `child_process.exec` and `subprocess` with `shell=True` in non-test code |
+| `SEC002` | error | high | security | Added TLS verification bypasses (`verify=False`, unverified SSL contexts, `CERT_NONE`, `rejectUnauthorized: false`, `InsecureSkipVerify: true`, `sslVerify=false`, `check_hostname=False`) in non-test code |
+| `DOC001` | error | high | documentation | Broken relative links and images in changed Markdown (`DOC001` reports external-looking schemes as ignored; escaping links are reported) |
+| `DOC002` | warning | medium | documentation | Docs that still mention a symbol removed by the change and not defined in remaining non-test code |
+| `DOC003` | info | low | documentation | Source changed without a documentation update |
+| `DOC004` | warning | medium | documentation | Docs that still advertise a CLI flag removed from code |
+| `DOC005` | warning | high | documentation | Unchanged docs linking to files deleted or moved by the change |
+| `TST001` | warning | medium | tests | Changed source module with no conventionally named matching test file |
+| `TST002` | warning | high | tests | Deleted test files, or test files renamed to non-test paths |
+| `TST003` | warning | high | tests | Added skip/disable markers in tests (unittest/pytest, Jest/Mocha/Vitest, JUnit, xUnit, NUnit, Go, Rust, RSpec, PHP) |
+| `AST001` | error | high | syntax | Python files that fail to parse when the parse error touches an added line (uses the running Python's `ast` parser) |
+| `AST002` | warning | high | syntax | Mutable Python default arguments (list/dict/set literals, comprehensions, empty `list()`/`dict()`/`set()` factories) in touched code |
+| `QLT001` | error | high | hygiene | Added merge conflict markers |
+| `QLT002` | warning | high | hygiene | Added TODO/FIXME/HACK/XXX markers and unimplemented stubs |
+| `QLT003` | warning | high | hygiene | Added debugger statements and breakpoints |
+| `RSK001` | warning | medium | risk | Change above configured file or line limits (defaults: 15 files, 400 lines) |
+| `DEP001` | info | medium | dependencies | Lockfile changed without its manifest |
+| `REPO001` | warning | high | repository | Repository without a root README |
 
-Run `ctxproof explain <RULE_ID>` for the full summary and remediation of any rule.
+Use `ctxproof explain RULE_ID` for remediation guidance and `ctxproof rules --json` for machine-readable metadata.
+
+**Language coverage is intentionally honest.** Python has AST support for syntax, mutable defaults, symbol lookup and imports. JavaScript/TypeScript import edges use line patterns for relative specifiers. Other registered languages use line-oriented pattern rules; they have no AST, type system or data-flow analysis. Run `ctxproof doctor --json` or inspect [ctxproof/languages.py](ctxproof/languages.py) for the capability matrix.
+
+---
+
+## Scoring and risk
+
+Each report contains two complementary, deterministic measures:
+
+1. **Legacy score (preserved from 1.x):** `max(0, 100 - 15*errors - 5*warnings - 1*infos)` with grade `A` (90-100), `B` (80-89), `C` (70-79), `D` (60-69), `F` (0-59). Pass/fail is decided only by the threshold, not the score.
+2. **Risk assessment (`ctxproof-risk-v1`):** six dimensions (`security`, `correctness`, `tests`, `documentation`, `hygiene`, `supply_chain`). A dimension scores `min(100, 40*errors + 15*warnings + 4*infos)`. Overall risk is `min(100, highest_dimension + 8*(affected_dimensions - 1))`. Levels: `low` <10, `moderate` 10-34, `high` 35-64, `critical` >=65.
+
+Every driver is listed with its finding counts so the result can be recalculated by hand. Risk is a prioritization heuristic, not a probability of exploitation or failure.
 
 ---
 
 ## Configuration
 
-Create a starter file with `ctxproof init`:
+`ctxproof init` creates a schema 2 `.ctxproof.toml`. Schema 1 files remain valid.
 
 ```toml
-# .ctxproof.toml
+schema = 2
+
 [ctxproof]
-ignore = []              # rule IDs to skip, e.g. ["DOC003", "SP003"]
-exclude = []             # shell-style globs, e.g. ["dist/*", "vendor/**", "docs/legacy/*"]
-max_files = 15           # RSK001 file-count limit
-max_lines = 400          # RSK001 changed-line limit
+ignore = ["DOC003"]                 # rule IDs to skip entirely
+exclude = ["dist/*", "vendor/*"]    # glob patterns; * also matches '/'
+max_files = 15                      # RSK001 file limit
+max_lines = 400                     # RSK001 changed-line limit
+profile = "default"                 # default | strict | security | lightweight
+fail_on = "error"                   # error | warning | info | never
+baseline = ".ctxproof-baseline.json"
+
+[[ctxproof.suppress]]
+rule = "TST001"
+path = "legacy/*"
+reason = "Legacy module is frozen; replacement tracked in issue 123"
+expires = "2027-12-31"
 ```
 
-- **`ignore`** — rule IDs (case-insensitive) that are skipped entirely.
-- **`exclude`** — globs matched against repository paths. `*` also matches `/`, and a trailing slash is shorthand for a directory subtree (`vendor/` becomes `vendor/*`). Excluded paths are removed from the change set before rules and metrics run.
-- **`max_files` / `max_lines`** — positive integers used by `RSK001`.
+- **Strict validation:** unknown top-level keys, unknown `[ctxproof]` keys, unknown rule IDs, wrong types, invalid profiles, invalid dates and escaping paths exit with code `2`.
+- **Suppressions** require a rule and non-empty reason (max 240 chars). They may target a path glob, a finding fingerprint, or both. Expired suppressions no longer apply and are counted in JSON `analysis.expired_suppressions`.
+- **Baselines** store finding fingerprints (rule, file and message - not line number) with no raw secrets. Create one with `ctxproof baseline`. Active suppressions are listed in JSON `suppressed`, Markdown, HTML and summary counts rather than silently dropped.
+- **Precedence:** CLI flags > environment (`CTXPROOF_PROFILE`, `CTXPROOF_FAIL_ON`, `CTXPROOF_CONFIG`) > config file > profile defaults.
+- **Profiles:** `default` runs all rules with threshold `error`; `strict` runs all rules with threshold `warning`; `security` keeps `SP001`, `SP002`, `SP003`, `SEC001`, `SEC002`, `DEP001`, `TST002`, `TST003`, `QLT001`, `AST001`; `lightweight` keeps `SP001`, `SP002`, `SEC001`, `SEC002`, `QLT001`, `AST001`, `DOC001`, `REPO001`.
 
-Configuration is validated strictly: unknown keys, unknown rule IDs, wrong types, or malformed TOML exit with code `2` and a clear message.
+A configured or explicitly requested baseline that is missing or malformed is an error (exit `2`), not silently ignored.
 
 ---
 
@@ -215,126 +284,112 @@ Configuration is validated strictly: unknown keys, unknown rule IDs, wrong types
 
 | Format | Best for | Notes |
 |---|---|---|
-| `text` | Humans and terminals | Aligned findings, severity badges, optional ANSI color (`NO_COLOR` respected) |
-| `json` | Scripts and dashboards | Stable schema (`schema: 1`) with tool metadata, diff info, summary, and findings |
-| `markdown` | PR comments and `$GITHUB_STEP_SUMMARY` | Result header, metrics table, and one section per finding |
-| `sarif` | Code-scanning dashboards and CI security tools | SARIF 2.1.0 with all 16 rule descriptors, `ruleIndex`, and file/line locations |
+| `text` | Terminals | Sanitized single-line fields, aligned findings, optional ANSI color (`NO_COLOR` respected) |
+| `json` | Scripts and dashboards | Schema `2`; adds assessment, analysis, suppressed findings, confidence and fingerprints; see [schemas/report-v2.schema.json](schemas/report-v2.schema.json) |
+| `markdown` | PR comments and job summaries | Escaped tables/code spans, findings, suppressed table, risk summary |
+| `sarif` | Code scanning | SARIF 2.1.0 with all 21 rule descriptors, confidence, fingerprints and risk properties |
+| `html` | Shareable local reports | Self-contained, script-free, no external resources, all repository text escaped |
+| `junit` | Test-report dashboards | Findings at or above the threshold become failures; otherwise recorded as passed test cases with output |
 
-Every finding in JSON carries the same shape:
+JSON schema `2` is additive over `1`: existing fields remain, `summary` gains `profile`, `suppressed`, `risk_score` and `risk_level`; top level gains `assessment`, `analysis` and `suppressed`; findings gain `confidence` and `fingerprint`.
+
+---
+
+## MCP server
+
+`ctxproof mcp` starts a read-only Model Context Protocol server over stdio (newline-delimited JSON-RPC 2.0). It supports protocol versions `2024-11-05`, `2025-03-26` and `2025-06-18` and exposes six read-only tools:
+
+- `ctxproof_check` - run the deterministic scan and return JSON, Markdown or text
+- `ctxproof_list_rules` - rule catalog metadata
+- `ctxproof_explain_rule` - one rule's details
+- `ctxproof_impact` - dependents, related tests and docs for a change
+- `ctxproof_evidence_status` - check an evidence manifest's integrity and current state
+- `ctxproof_languages` - language capability matrix
+
+The server never writes files, never executes repository code or contract commands, and makes no network calls. It is not an MCP client and does not install anything. Example client configuration for a desktop/client that supports stdio MCP servers:
 
 ```json
 {
-  "rule": "SP001",
-  "severity": "error",
-  "category": "security",
-  "title": "Hardcoded secret in added line",
-  "file": "src/config.py",
-  "line": 4,
-  "message": "possible Stripe secret key added (value hidden)",
-  "fix": "Remove the credential from the change and load it from the environment or a secret manager."
+  "mcpServers": {
+    "ctxproof": {
+      "command": "ctxproof",
+      "args": ["-C", "/absolute/path/to/repository", "mcp"]
+    }
+  }
 }
 ```
 
-### Scoring
-
-Each run produces a deterministic score from `0` to `100`:
-
-```
-score = max(0, 100 − 15 × errors − 5 × warnings − 1 × infos)
-```
-
-| Score | Grade |
-|---|---|
-| 90–100 | A |
-| 80–89 | B |
-| 70–79 | C |
-| 60–69 | D |
-| 0–59 | F |
-
-The score is informational; pass/fail is decided only by `--fail-on`.
+Use `python` with `["-m", "ctxproof", "-C", "/absolute/path/to/repository", "mcp"]` if you run from source. `-C` is a global option and must come before `mcp`. Protocol details, tool schemas and error codes are in [docs/MCP.md](docs/MCP.md).
 
 ---
 
-## How it works
+## CI and integrations
 
-<p align="center">
-  <img src="assets/architecture.png" alt="ctxproof architecture: git diff sources feed a parser, context-aware rule engine, report builder, and four outputs" width="100%" />
-</p>
+- **GitHub Actions composite action:** [action.yml](action.yml) runs `python -m ctxproof` from the action checkout without installing packages or downloading anything. It requires Python 3.11+ on the runner (for example via `actions/setup-python`). Example: [examples/github-actions.yml](examples/github-actions.yml). Reference the action by a pinned commit or release tag; do not rely on a moving branch for supply-chain-sensitive workflows.
+- **GitLab CI:** [examples/gitlab-ci.yml](examples/gitlab-ci.yml) uses `GIT_DEPTH: "0"` so merge-base comparison works.
+- **pre-commit:** [.pre-commit-hooks.yaml](.pre-commit-hooks.yaml) defines the `ctxproof` hook (`--staged --fail-on warning`). Example config: [examples/pre-commit-config.yaml](examples/pre-commit-config.yaml).
+- **Agent guide template:** [examples/AGENTS.md](examples/AGENTS.md) tells coding agents how to produce checkable contracts and honest evidence.
+- The repository workflow [.github/workflows/ci.yml](.github/workflows/ci.yml) pins actions to commit SHAs and defines a 5-entry test matrix (Ubuntu Python 3.11-3.13, Windows 3.12, macOS 3.12) plus a wheel build/install smoke job. Hosted execution is currently blocked on the owner account by a GitHub Actions billing lock; the workflow definition and every command in it were validated locally. See [docs/engineering/RELEASE_READINESS.md](docs/engineering/RELEASE_READINESS.md) for the validation record and unverified items.
 
-1. **Collect** — `gitio` runs read-only git commands for the selected mode (`worktree`, `staged`, `base`, or `range`) and adds untracked files as new file changes.
-2. **Parse** — `diffparse` turns `git diff --unified=0` output into file changes with status, rename information, binary flags, and line-numbered added/removed lines.
-3. **Snapshot context** — `context` lists repository files through `git ls-files` and lazily reads only the files a rule needs.
-4. **Verify** — each rule combines the change set with repository context: line-level patterns for secrets and hygiene, transient symbol/flag analysis for documentation drift, naming-convention test lookup, case-exact path resolution for links.
-5. **Report** — findings are deduplicated, sorted deterministically, filtered by `ignore`/`exclude`, scored, and rendered.
-
-### Design principles
-
-- **Offline and read-only** — no network calls, no telemetry, no repository code execution. `git diff` runs with `--no-ext-diff`, `--no-textconv`, and `--no-color`; the only writes are an explicit `--output` file or `ctxproof init`.
-- **Zero dependencies** — standard library only. Python 3.11+ (for `tomllib`). No virtual environment required to run from source.
-- **Deterministic** — the same repository state produces identical findings, order, score, and output. No timestamps, randomness, or environment-dependent ordering.
-- **Secret-safe** — `SP001` and `SP003` never include the matched value in any output format.
-- **Cross-platform** — written for Linux, Windows, and macOS, with a CI workflow covering all three; path resolution for documentation links compares exact case so Windows and macOS behave like GitHub.
-- **Honest by default** — heuristics are documented, limits are configurable, and `--fail-on` separates advisory findings from blocking ones.
+Pin third-party actions to immutable commit SHAs in your own workflows. `ctxproof` never uploads reports or contacts external services; publishing to a job summary or artifact store is your workflow's choice.
 
 ---
 
-## Limitations
+## Security and privacy
 
-`ctxproof` is a deterministic heuristic gate, not a compiler or a formal verifier.
+- **Offline by design.** Core modules, CLI, renderers and MCP server make no network calls. There is no telemetry, account or update check.
+- **Read-only by default.** `check` (without `-o`), `scan`, `graph`, `impact`, `doctor`, `rules`, `explain`, `agent verify`, `evidence verify` and `mcp` only read the repository. Writes are limited to explicit outputs: `init`, `baseline`, `check -o`, `agent template -o`, `evidence create` (default `.ctxproof/evidence.json` or `-o PATH`) and output files. `mcp` never writes.
+- **Opt-in execution only.** Commands declared in `test_passes` claims execute only with `--run-checks`, without a shell, with output discarded. They are unsandboxed and can read, modify or delete anything your user account can access, including network resources. Only run contracts you trust. `evidence create --run-checks` refuses to write a manifest if repository state changes during command execution.
+- **Secret-safe findings.** Matched credential values are never echoed in any format. `SP002` flags sensitive paths without reading their file content.
+- **Hardened inputs.** Text output strips ANSI escapes, control, format and bidi characters; Markdown/HTML/XML escape repository-controlled strings. Path helpers reject traversal and escaping symlinks; config, baseline, evidence and contract files are size-limited and parsed with standard-library parsers.
+- **Hardened Git usage.** Git runs with a sanitized environment, a 60-second timeout, bounded output capture, `--no-ext-diff`, `--no-textconv`, `--no-color` and validated revision arguments. It does not run repository hooks.
+- **Evidence is integrity, not identity.** Manifest digests detect changes to the manifest body, but anyone who can rewrite the manifest can recompute the digest. Signing and remote attestation are deferred.
 
-- Secret detection is pattern and entropy based; it cannot prove the absence of secrets. Use it alongside full-history secret scanning.
-- Code analysis is line-oriented, not AST- or data-flow-aware. A definition keyword inside a string or comment can produce a false positive; ignore or exclude as needed.
-- Test mapping relies on naming conventions per language (documented in the rule catalog). Custom test layouts may need a different filename or an `ignore` entry.
-- Documentation drift covers relative Markdown links, removed definitions in 18 source extensions, removed `--flags`, and links to deleted or moved files. It does not parse reStructuredText or AsciiDoc link syntax, check heading anchors, or validate prose.
-- Historical documents (changelogs, migration guides, release notes) are excluded from symbol, flag, and deleted-link drift checks by filename prefix.
-- Only the current diff is checked. For legacy repositories, use `ignore` and `exclude` to phase rules in.
-- Messages are English-only.
-
----
-
-## Engineering
-
-- **Test suite:** 113 unit and integration tests using only `unittest`. Rule tests run against disposable real git repositories, covering worktree, staged, merge-base, range, untracked, binary, and empty-repository cases.
-- **Local verification:** the full suite passes on Windows with Python 3.11, and the packaged CLI was installed and smoke-tested in an isolated virtual environment.
-- **CI workflow:** `.github/workflows/ci.yml` defines a test matrix for Ubuntu with Python 3.11, 3.12, and 3.13 plus Windows and macOS with Python 3.12, a pull-request self-check, and a package-install smoke test.
-
-```bash
-python -m unittest discover -s tests -t . -v
-```
-
-Project layout:
-
-```text
-ctxproof/
-├── ctxproof/
-│   ├── cli.py          # command-line interface, exit codes
-│   ├── scanner.py      # orchestrates collection, rules, report
-│   ├── gitio.py        # read-only git integration
-│   ├── diffparse.py    # unified diff parser
-│   ├── context.py      # lazy repository snapshot for rules
-│   ├── mdlinks.py      # Markdown link extraction and resolution
-│   ├── catalog.py      # rule catalog (single source of truth)
-│   ├── config.py       # .ctxproof.toml loader and validation
-│   ├── model.py        # data model, scoring, report
-│   ├── render.py       # text, JSON, Markdown, SARIF renderers
-│   └── rules/          # security, documentation, tests, hygiene, risk
-├── tests/              # 113 unittest tests
-├── docs/REPORT.md      # engineering report
-├── assets/             # banner, architecture, demo
-└── .github/workflows/  # CI workflow
-```
+Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). The detailed trust model is in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
 
 ---
 
 ## Documentation
 
-- [Engineering report](docs/REPORT.md) — problem analysis, design decisions, rule rationale, security model, validation, limitations, and roadmap.
-- [Changelog](CHANGELOG.md) — release history.
-- [Contributing guide](CONTRIBUTING.md) — development setup, project layout, and how to add a rule.
-- [Security policy](SECURITY.md) — private vulnerability reporting and the security model.
+| Document | Contents |
+|---|---|
+| [docs/REPORT.md](docs/REPORT.md) | Problem analysis, architecture, rule reference, validation, benchmarks and limitations |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Module map, data flow, invariants and extension points |
+| [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) | Assets, trust boundaries, threats, mitigations and residual risks |
+| [docs/AGENT_WORKFLOW.md](docs/AGENT_WORKFLOW.md) | Contracts, claim semantics, verdicts, `--run-checks` and exit codes |
+| [docs/EVIDENCE.md](docs/EVIDENCE.md) | Manifest structure, state binding, verification results and limits |
+| [docs/MCP.md](docs/MCP.md) | Read-only MCP server protocol, tools, client setup and errors |
+| [schemas/](schemas/) | JSON Schema files for report v2 and evidence v1 |
+| [examples/](examples/) | Configuration, contracts, action workflow, GitLab, pre-commit and agent template |
+| [CHANGELOG.md](CHANGELOG.md) | Release history |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Development, testing, rule authoring and review expectations |
+| [SECURITY.md](SECURITY.md) | Vulnerability reporting and security model |
+| [SUPPORT.md](SUPPORT.md) | Where to get help |
+| [GOVERNANCE.md](GOVERNANCE.md) | Project decision-making and maintainer roles |
+| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | Community expectations |
+| [docs/engineering/](docs/engineering/) | Engineering plan, ADRs, audit findings, security review, test and benchmark records, release readiness |
 
 ---
 
+## Limitations and non-goals for 2.0.0
+
+`ctxproof` is a deterministic review gate, not a formal verifier or a guarantee of safety. A clean scan does not prove the absence of secrets, defects or vulnerabilities. Key limits:
+
+- Rules are heuristics. Line-pattern rules can miss obfuscated problems and can produce false positives; use reviewed suppressions with reasons and expiry dates.
+- AST analysis exists only for Python and uses the running Python version's grammar. A Python 3.12+ syntax feature on a Python 3.11 runtime can be reported as a syntax error; run a matching interpreter in CI.
+- JavaScript/TypeScript imports are resolved by line patterns and only for relative specifiers. No type inference, call graph or data-flow/taint analysis is implemented.
+- `test_passes` proves only that a command exited `0` at that moment. Output is discarded; test quality is not assessed.
+- Evidence manifests are content-addressed but unsigned. They detect drift and accidental/tampered edits unless the attacker rewrites the digest; use external signing if you need authenticity.
+- A benign check command can still modify the repository during `agent verify --run-checks`; only `evidence create --run-checks` detects and rejects mutations.
+- Deferred from 2.0.0 and not advertised as available: local web dashboard, VS Code extension, GitHub App, full taint/data-flow analysis, Tree-sitter or other third-party parsers, online vulnerability database, automatic SBOM/license analysis, in-toto/SLSA signing, and sandboxed plugin execution.
+- Hosted CI status for a specific GitHub account depends on that account's Actions availability and billing state. The repository's test and packaging commands are validated locally.
+
+---
+
+## Contributing
+
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md), run the full test suite, and keep the core offline and dependency-free. For security issues, follow [SECURITY.md](SECURITY.md) instead of opening a public issue.
+
 ## License
 
-MIT © 2026 Riv0Labs. See [LICENSE](LICENSE).
+MIT - see [LICENSE](LICENSE).

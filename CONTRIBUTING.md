@@ -1,13 +1,25 @@
 # Contributing to ctxproof
 
-Thanks for taking the time to improve `ctxproof`. This document explains how the project is organized, how to run the checks locally, and what a good change looks like.
+Thanks for taking the time to improve `ctxproof`. This document explains how the
+project is organized, how to run the checks locally, and what a good change looks like.
 
 ## Ground rules
 
-- **Zero runtime dependencies.** Everything must work with the Python 3.11+ standard library and a local `git` executable. Pull requests that add third-party runtime imports will not be merged.
-- **Offline and read-only.** No network calls, no telemetry, no repository code execution. `git` must be invoked with the hardened flags already used in `ctxproof/gitio.py`.
-- **Deterministic output.** The same repository state must always produce the same findings, order, score, and rendered bytes. Do not introduce timestamps, random identifiers, or unordered iteration into output.
-- **Secrets stay hidden.** Any rule that matches a credential must never echo the matched value in a finding, log line, or error message.
+- **Zero runtime dependencies.** Everything must work with the Python 3.11+ standard
+  library and a local `git` executable. Pull requests that add third-party runtime
+  imports will not be merged.
+- **Offline and read-only by default.** No network calls, no telemetry, no implicit
+  repository code execution. The only allowed execution path is the explicit,
+  contract-declared `--run-checks` flow, which must keep `shell=False`, timeouts,
+  discarded output and repository containment for relative executables. `git` must be
+  invoked through the hardened helpers in `ctxproof/gitio.py`.
+- **Deterministic output.** The same repository state, configuration, contract and
+  date must always produce the same findings, order, score, verdict and rendered bytes.
+  Do not introduce timestamps, random identifiers, or unordered iteration into output.
+- **Secrets stay hidden.** Any rule that matches a credential must never echo the
+  matched value in a finding, log line, error message or baseline.
+- **Untrusted input is data.** Paths, diffs, Markdown, HTML, XML and JSON from the
+  repository are bounded, parsed as data and sanitized at render boundaries.
 - **English only** in code, comments, documentation, commit messages, and release notes.
 
 ## Getting started
@@ -18,72 +30,135 @@ Requirements: Python 3.11 or newer and Git.
 git clone https://github.com/kmm405sa-cyber/ctxproof.git
 cd ctxproof
 
-# Run the test suite (no installation required)
+# Run the test suite (no installation required; about 90 seconds)
 python -m unittest discover -s tests -t . -v
 
 # Run the tool from source
-python -m ctxproof check
+python -m ctxproof check --fail-on error --color never
 python -m ctxproof rules
-python -m ctxproof explain SP001
+python -m ctxproof explain SEC001
+python -m ctxproof doctor --json
 ```
 
-To verify the packaged entry point:
+To verify the packaged entry point in isolation:
 
 ```bash
-python -m pip install .
-ctxproof --version
+python -m pip wheel . --no-deps -w dist
+python -m venv .venv-smoke
+.venv-smoke/Scripts/python -m pip install --no-deps dist/ctxproof-2.0.0-py3-none-any.whl
+.venv-smoke/Scripts/ctxproof --version
 ```
+
+(On Linux or macOS use `.venv-smoke/bin/python` and `.venv-smoke/bin/ctxproof`.)
 
 ## Project layout
 
 | Path | Purpose |
 |---|---|
-| `ctxproof/catalog.py` | Rule catalog: IDs, severities, titles, summaries, fixes |
-| `ctxproof/gitio.py` | Read-only git integration and diff collection |
+| `ctxproof/catalog.py` | Single source of truth for the 21 rules: ID, severity, category, confidence, summary and fix |
+| `ctxproof/gitio.py` | Hardened read-only git integration and diff collection |
 | `ctxproof/diffparse.py` | Unified diff parser |
-| `ctxproof/context.py` | Lazy repository snapshot shared by rules |
-| `ctxproof/rules/` | Rule implementations grouped by family |
-| `ctxproof/model.py` | Data model, scoring, report |
-| `ctxproof/render.py` | Text, JSON, Markdown, and SARIF renderers |
+| `ctxproof/context.py` | Lazy, bounded repository snapshot shared by rules |
+| `ctxproof/rules/` | Rule implementations grouped by family, deterministic registry |
+| `ctxproof/astpy.py` | Python `ast` helpers used by syntax, symbol, defaults and import analysis |
+| `ctxproof/languages.py` | Language capability registry and coverage metadata |
+| `ctxproof/model.py` | Data model, fingerprints, scoring, report schema 2 |
+| `ctxproof/assessment.py` | Six-dimension risk methodology (`ctxproof-risk-v1`) |
+| `ctxproof/config.py`, `profiles.py`, `suppressions.py` | Strict schema 1/2 config, profiles, env precedence, suppressions and baselines |
+| `ctxproof/scanner.py` | Scan orchestration: diff, rules, baseline, suppressions, analysis metadata |
+| `ctxproof/depgraph.py` | Import graph, impact analysis and DOT/JSON export |
+| `ctxproof/agent.py` | Contract parsing, deterministic claim checks and verdicts |
+| `ctxproof/evidence.py` | State digest, evidence manifest create/load/verify |
+| `ctxproof/mcp.py` | Read-only MCP stdio server |
+| `ctxproof/render.py` | Text, JSON, Markdown, SARIF, HTML and JUnit renderers |
+| `ctxproof/textsafe.py`, `paths.py`, `mdlinks.py` | Output sanitization, containment-safe paths, link extraction |
 | `ctxproof/cli.py` | Command-line interface and exit codes |
-| `tests/` | `unittest` suite |
+| `tests/` | `unittest` suite (313 tests) with real temporary git repositories |
+| `schemas/` | JSON Schema for report v2 and evidence v1 |
+| `examples/` | Configuration, contracts, CI, pre-commit and agent templates |
+| `docs/` | User and engineering documentation |
+| `scripts/` | Local validation and benchmark utilities (no runtime dependency) |
 
 ## Making a change
 
 1. Open an issue for anything larger than a small fix, so the design can be discussed first.
-2. Keep the change focused. `ctxproof` checks its own pull requests with a 15-file / 400-line review budget for a reason.
-3. Add or update tests. Rule changes need both a positive test (the rule fires) and negative tests (the rule stays silent for known safe patterns).
-4. Update documentation in the same change: `README.md`, `ctxproof explain` output (through `catalog.py`), and `CHANGELOG.md` under an `Unreleased` heading when appropriate.
-5. Run the full suite and a self-check before opening a pull request:
+2. Keep the change focused. `ctxproof` checks its own pull requests with a 15-file /
+   400-line review budget for a reason.
+3. Add or update tests. Rule changes need both positive tests (the rule fires) and
+   negative tests (the rule stays silent for known safe patterns). Security fixes need
+   an adversarial test showing the previous behavior was unsafe.
+4. Update documentation in the same change: `README.md`, `ctxproof explain` output
+   (through `catalog.py`), `docs/REPORT.md`, JSON schemas when a contract changes, and
+   `CHANGELOG.md` under `Unreleased` when appropriate.
+5. Run the full validation before opening a pull request:
 
 ```bash
+python -m compileall -q ctxproof tests scripts
 python -m unittest discover -s tests -t . -v
-python -m ctxproof check --fail-on error
+python -m ctxproof check --fail-on error --color never
 ```
 
 ## Adding a rule
 
-1. Add a `RuleDef` entry to `catalog.py` with a unique ID, severity, summary, and remediation. Use an existing prefix (`SP`, `DOC`, `TST`, `QLT`, `RSK`, `DEP`, `REPO`) or add a new family consistently.
-2. Implement the check in the appropriate module under `ctxproof/rules/`, returning findings created with `make(...)`.
+1. Add a `RuleDef` entry to `catalog.py` with a unique ID, severity, category,
+   confidence, title, summary and remediation. Use an existing prefix (`SP`, `SEC`,
+   `DOC`, `TST`, `AST`, `QLT`, `RSK`, `DEP`, `REPO`) or add a new family consistently.
+2. Implement the check in the appropriate module under `ctxproof/rules/`, returning
+   findings created with `make(...)`, `line_finding(...)` or `repo_finding(...)`.
 3. Register the rule ID and function in `_registry()` in `ctxproof/rules/__init__.py`.
-4. Add tests in `tests/` covering severity, message, location, and the main false-positive cases.
-5. Update the rule table in `README.md` and the rule reference in `docs/REPORT.md`.
+4. Add tests in `tests/` covering severity, confidence, message, location, and the main
+   false-positive cases. Update `tests/test_catalog.py` and any counts (for example
+   SARIF descriptors) asserted elsewhere.
+5. Update the rule table in `README.md`, the rule reference in `docs/REPORT.md`, and
+   profile membership in `ctxproof/profiles.py` if applicable.
 
-Rules must derive their findings from the diff plus the repository snapshot. Commit messages, author identity, network lookups, and wall-clock time are not valid inputs.
+Rules must derive their findings from the diff plus repository state. Commit messages,
+author identity, network lookups, wall-clock time and agent statements are not valid
+inputs. Never include matched secret values in a finding.
 
-## Reporting issues
+## Contracts and schemas
 
-- Use GitHub Issues for bugs and feature requests: <https://github.com/kmm405sa-cyber/ctxproof/issues>.
-- Report security problems privately as described in [SECURITY.md](SECURITY.md).
-- Include the `ctxproof --version`, your Python version, your operating system, and the command you ran. Reduce the reproduction to a tiny repository whenever possible.
+- Report JSON schema `2` is documented in
+  [schemas/report-v2.schema.json](schemas/report-v2.schema.json). Additive changes are
+  allowed within 2.x where consumers tolerate unknown keys; breaking changes require a
+  new schema version.
+- Evidence manifest schema `1` is documented in
+  [schemas/evidence-v1.schema.json](schemas/evidence-v1.schema.json). The digest covers
+  the whole manifest; any new field must be included in digest computation and schema.
+- Agent contract schema `1` is documented in
+  [docs/AGENT_WORKFLOW.md](docs/AGENT_WORKFLOW.md).
+- MCP protocol behavior and tool schemas are documented in [docs/MCP.md](docs/MCP.md).
 
 ## Code style
 
-- Follow PEP 8 and the existing module conventions (type hints, `from __future__ import annotations`, small focused functions).
+- Follow PEP 8 and the existing module conventions (type hints,
+  `from __future__ import annotations`, small focused functions).
 - Public functions and classes have short docstrings.
 - Prefer plain standard-library constructs over clever abstractions.
-- Keep messages actionable: state what was found and, where the catalog provides it, how to fix it.
+- Keep messages actionable and deterministic: state what was found and, where
+  applicable, how to fix it.
+- Do not add runtime third-party imports, `eval`/`exec`, `shell=True`, unsafe
+  deserialization or disabled TLS verification to the codebase; `ctxproof` scans
+  itself for those patterns.
+
+## Review and release process
+
+- See [GOVERNANCE.md](GOVERNANCE.md) for decision making and release policy.
+- Pull requests use the repository template and must describe compatibility and
+  security impact.
+- Releases require local tests, a self-scan at `--fail-on error`, a wheel build and
+  installed-entry-point smoke test; evidence is recorded in `docs/engineering/`.
+
+## Reporting issues
+
+- Use GitHub Issues for bugs and feature requests:
+  <https://github.com/kmm405sa-cyber/ctxproof/issues>.
+- Report security problems privately as described in [SECURITY.md](SECURITY.md).
+- Include `ctxproof --version`, Python version, operating system, and the command you
+  ran. Reduce the reproduction to a tiny repository whenever possible. Never include
+  real secrets.
 
 ## License
 
-By contributing, you agree that your contributions are licensed under the MIT License in [LICENSE](LICENSE).
+By contributing, you agree that your contributions are licensed under the MIT License
+in [LICENSE](LICENSE).

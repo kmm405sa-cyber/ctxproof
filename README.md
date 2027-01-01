@@ -1,12 +1,13 @@
 <p align="center">
-  <img src="assets/banner.png" alt="ctxproof - offline verification for AI-generated and human code" width="100%" />
+  <img src="assets/banner.png" alt="ctxproof 2.0.0 - The Independent Verification Layer for AI-Generated Code" width="100%" />
 </p>
 
 <p align="center">
-  <a href="https://github.com/kmm405sa-cyber/ctxproof/blob/main/pyproject.toml"><img src="https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&amp;logoColor=white" alt="Python 3.11+" /></a>
-  <img src="https://img.shields.io/badge/runtime%20dependencies-0-2ea44f" alt="Zero runtime dependencies" />
-  <a href="#security-and-privacy"><img src="https://img.shields.io/badge/network-offline-2ea44f" alt="Offline by design" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License" /></a>
+  <a href="https://github.com/kmm405sa-cyber/ctxproof/releases/tag/v2.0.0"><img src="https://img.shields.io/badge/release-v2.0.0-2DD4BF?style=flat-square&amp;labelColor=0B1220" alt="Release v2.0.0" /></a>
+  <a href="https://github.com/kmm405sa-cyber/ctxproof/blob/main/pyproject.toml"><img src="https://img.shields.io/badge/python-3.11%2B-38BDF8?style=flat-square&amp;labelColor=0B1220&amp;logo=python&amp;logoColor=white" alt="Python 3.11+" /></a>
+  <img src="https://img.shields.io/badge/runtime%20dependencies-0-34D399?style=flat-square&amp;labelColor=0B1220" alt="Zero runtime dependencies" />
+  <a href="#security-and-privacy"><img src="https://img.shields.io/badge/network-offline-2DD4BF?style=flat-square&amp;labelColor=0B1220" alt="Offline by design" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-818CF8?style=flat-square&amp;labelColor=0B1220" alt="MIT License" /></a>
 </p>
 
 # The Independent Verification Layer for AI-Generated Code
@@ -30,6 +31,10 @@ AI coding agents make changes quickly and describe them confidently. The descrip
 
 The background evidence on why verification matters is in [docs/REPORT.md](docs/REPORT.md#2-problem-analysis).
 
+<p align="center">
+  <img src="assets/architecture.png" alt="ctxproof 2.0.0 architecture: git diff inputs, context and rules pipeline, agent claims, evidence manifest, risk assessment, and report outputs" width="100%" />
+</p>
+
 ---
 
 ## Quick start
@@ -46,6 +51,8 @@ python -m ctxproof check --color never
 python -m pip install .
 ctxproof --version
 ```
+
+Release `v2.0.0` is published as a git tag and [GitHub Release](https://github.com/kmm405sa-cyber/ctxproof/releases/tag/v2.0.0) with wheel, source distribution and `SHA256SUMS` assets; it is not published to PyPI.
 
 Run it inside any git repository:
 
@@ -83,6 +90,10 @@ ctxproof v2.0.0 · independent verification
 ```
 
 The default threshold is `error`, so this run exits `0`. `--profile strict` or `--fail-on warning` makes it exit `1` without changing the measured findings.
+
+<p align="center">
+  <img src="assets/demo.png" alt="ctxproof 2.0.0 terminal output with two errors, two warnings, score 60/100 (D) and FAIL result" width="82%" />
+</p>
 
 ---
 
@@ -329,7 +340,7 @@ Use `python` with `["-m", "ctxproof", "-C", "/absolute/path/to/repository", "mcp
 - **GitLab CI:** [examples/gitlab-ci.yml](examples/gitlab-ci.yml) uses `GIT_DEPTH: "0"` so merge-base comparison works.
 - **pre-commit:** [.pre-commit-hooks.yaml](.pre-commit-hooks.yaml) defines the `ctxproof` hook (`--staged --fail-on warning`). Example config: [examples/pre-commit-config.yaml](examples/pre-commit-config.yaml).
 - **Agent guide template:** [examples/AGENTS.md](examples/AGENTS.md) tells coding agents how to produce checkable contracts and honest evidence.
-- The repository workflow [.github/workflows/ci.yml](.github/workflows/ci.yml) pins actions to commit SHAs and defines a 5-entry test matrix (Ubuntu Python 3.11-3.13, Windows 3.12, macOS 3.12) plus a wheel build/install smoke job. Hosted execution is currently blocked on the owner account by a GitHub Actions billing lock; the workflow definition and every command in it were validated locally. See [docs/engineering/RELEASE_READINESS.md](docs/engineering/RELEASE_READINESS.md) for the validation record and unverified items.
+- The repository workflow [.github/workflows/ci.yml](.github/workflows/ci.yml) pins actions to commit SHAs and defines a 5-entry test matrix (Ubuntu Python 3.11-3.13, Windows 3.12, macOS 3.12) plus a wheel build/install smoke job. Hosted execution is currently blocked on the owner account by a GitHub Actions billing lock and remains unverified; the workflow's test suite was executed locally on Windows CPython 3.11.1/3.12.16/3.13.18 and Linux containers CPython 3.11.18/3.12.16/3.13.18 (313 tests each), and its packaging commands were run locally. See [docs/engineering/RELEASE_READINESS.md](docs/engineering/RELEASE_READINESS.md) for the validation record and unverified items.
 
 Pin third-party actions to immutable commit SHAs in your own workflows. `ctxproof` never uploads reports or contacts external services; publishing to a job summary or artifact store is your workflow's choice.
 
@@ -382,7 +393,7 @@ Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). The
 - Evidence manifests are content-addressed but unsigned. They detect drift and accidental/tampered edits unless the attacker rewrites the digest; use external signing if you need authenticity.
 - A benign check command can still modify the repository during `agent verify --run-checks`; only `evidence create --run-checks` detects and rejects mutations.
 - Deferred from 2.0.0 and not advertised as available: local web dashboard, VS Code extension, GitHub App, full taint/data-flow analysis, Tree-sitter or other third-party parsers, online vulnerability database, automatic SBOM/license analysis, in-toto/SLSA signing, and sandboxed plugin execution.
-- Hosted CI status for a specific GitHub account depends on that account's Actions availability and billing state. The repository's test and packaging commands are validated locally.
+- Hosted CI status for a specific GitHub account depends on that account's Actions availability and billing state. Local validation covered Windows and Linux on Python 3.11-3.13; macOS execution and hosted Actions remain unverified. The project is not published to PyPI.
 
 ---
 

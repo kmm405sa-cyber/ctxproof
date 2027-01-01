@@ -5,6 +5,8 @@ explicit about capability boundaries: line-pattern analysis, Python AST analysis
 agent claim verification, evidence binding and read-only MCP serving are separate
 layers that can be used independently.
 
+![ctxproof 2.0.0 architecture: inputs, analysis pipeline, verification and outputs](../assets/architecture.png)
+
 ## Design principles
 
 1. **Offline and local-first.** No module calls the network. The core depends only on

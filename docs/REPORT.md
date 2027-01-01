@@ -42,7 +42,7 @@ Code review is no longer limited by how fast code can be written. It is limited 
 - **Deterministic.** The same repository state always produces the same findings, order, score, and bytes of output.
 - **CI-native.** One score, one exit code, and four output formats (`text`, `json`, `markdown`, `sarif`).
 
-Version 1.0.0 ships 16 rules across 7 families: secrets and sensitive files, documentation drift, missing tests, code hygiene, change risk, dependency-manifest drift, and repository hygiene. It is validated by 113 `unittest` tests running against disposable real git repositories, a five-job CI matrix (Linux, Windows, macOS; Python 3.11, 3.12, 3.13), and a packaged-install smoke test.
+Version 1.0.0 ships 16 rules across 7 families: secrets and sensitive files, documentation drift, missing tests, code hygiene, change risk, dependency-manifest drift, and repository hygiene. It is validated by 113 `unittest` tests running against disposable real git repositories and a packaged-install smoke test in an isolated environment; the repository also ships a CI workflow with a five-runner test matrix and a packaging job.
 
 ---
 
@@ -392,20 +392,21 @@ Test design choices:
 - **In-process CLI invocation.** Tests call `cli.main([...])`, capturing stdout and stderr, so the suite is fast while still validating exit codes; one subprocess test covers the `python -m ctxproof` entry point.
 - **Secret hygiene in fixtures.** Detection tests construct fake keys from fragments so the test files themselves can be scanned by `ctxproof` without tripping `SP001`.
 
-### 8.2 Continuous integration
+### 8.2 Continuous integration workflow
 
-`.github/workflows/ci.yml` runs:
+`.github/workflows/ci.yml` is included for GitHub Actions and defines:
 
-- the full test suite on Ubuntu (Python 3.11, 3.12, 3.13), Windows (3.12), and macOS (3.12);
+- a five-runner test matrix for the full `unittest` suite: Ubuntu with Python 3.11, 3.12, and 3.13, plus Windows and macOS with Python 3.12;
 - a self-check on pull requests: `python -m ctxproof check --base origin/<base> --fail-on error --color never`;
 - a packaging job that runs `pip install .` and exercises the installed `ctxproof` entry point (`--version`, `rules`, `explain SP001`, `check`).
 
 Dogfooding with `--fail-on error` rather than a stricter threshold is intentional: the rule definitions, catalog, and tests necessarily contain the marker literals and synthetic patterns they detect, which produce advisory findings when those files change.
 
-### 8.3 Manual verification during development
+### 8.3 Verification during development
 
+- The full `unittest` suite (113 tests) passed on Windows with Python 3.11.1.
 - A realistic sample repository ("acme-orders") with a broken documentation link, a Stripe live key, a TODO marker, and a new source module without a test produced the expected four findings and a score of 60/100 (grade D), as shown in the [demo image](../assets/demo.png) and described in the README.
-- The packaged CLI was installed into an isolated environment and smoke-tested for version, catalog, explanation, and check commands.
+- The packaged CLI was installed with pip into an isolated virtual environment and smoke-tested for version, catalog, explanation, and check commands.
 - All Markdown links in this repository were checked with `ctxproof check` itself.
 
 ---

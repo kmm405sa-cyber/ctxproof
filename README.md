@@ -3,7 +3,6 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/kmm405sa-cyber/ctxproof/actions/workflows/ci.yml"><img src="https://github.com/kmm405sa-cyber/ctxproof/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status" /></a>
   <a href="https://github.com/kmm405sa-cyber/ctxproof/blob/main/pyproject.toml"><img src="https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&amp;logoColor=white" alt="Python 3.11+" /></a>
   <img src="https://img.shields.io/badge/runtime%20dependencies-0-2ea44f" alt="Zero runtime dependencies" />
   <a href="#design-principles"><img src="https://img.shields.io/badge/network-offline-2ea44f" alt="Offline by design" /></a>
@@ -274,7 +273,7 @@ The score is informational; pass/fail is decided only by `--fail-on`.
 - **Zero dependencies** — standard library only. Python 3.11+ (for `tomllib`). No virtual environment required to run from source.
 - **Deterministic** — the same repository state produces identical findings, order, score, and output. No timestamps, randomness, or environment-dependent ordering.
 - **Secret-safe** — `SP001` and `SP003` never include the matched value in any output format.
-- **Cross-platform** — tested on Linux, Windows, and macOS; path resolution for documentation links compares exact case so Windows and macOS behave like GitHub.
+- **Cross-platform** — written for Linux, Windows, and macOS, with a CI workflow covering all three; path resolution for documentation links compares exact case so Windows and macOS behave like GitHub.
 - **Honest by default** — heuristics are documented, limits are configurable, and `--fail-on` separates advisory findings from blocking ones.
 
 ---
@@ -296,7 +295,8 @@ The score is informational; pass/fail is decided only by `--fail-on`.
 ## Engineering
 
 - **Test suite:** 113 unit and integration tests using only `unittest`. Rule tests run against disposable real git repositories, covering worktree, staged, merge-base, range, untracked, binary, and empty-repository cases.
-- **CI matrix:** Ubuntu with Python 3.11, 3.12, and 3.13; Windows and macOS with Python 3.12; plus a package-install smoke test.
+- **Local verification:** the full suite passes on Windows with Python 3.11, and the packaged CLI was installed and smoke-tested in an isolated virtual environment.
+- **CI workflow:** `.github/workflows/ci.yml` defines a test matrix for Ubuntu with Python 3.11, 3.12, and 3.13 plus Windows and macOS with Python 3.12, a pull-request self-check, and a package-install smoke test.
 
 ```bash
 python -m unittest discover -s tests -t . -v
@@ -321,7 +321,7 @@ ctxproof/
 ├── tests/              # 113 unittest tests
 ├── docs/REPORT.md      # engineering report
 ├── assets/             # banner, architecture, demo
-└── .github/workflows/  # CI matrix
+└── .github/workflows/  # CI workflow
 ```
 
 ---

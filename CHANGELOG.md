@@ -19,7 +19,7 @@ First stable release.
 - `ctxproof rules [--json]`, `ctxproof explain RULE_ID`, and `ctxproof init [--force]` commands.
 - Secret-safe findings: `SP001` and `SP003` never echo matched values in any output format.
 - Offline, read-only design with zero runtime dependencies and no repository code execution.
-- `unittest` test suite (113 tests) with real temporary git repositories, plus a GitHub Actions matrix for Linux, Windows, and macOS.
+- `unittest` test suite (113 tests) with real temporary git repositories, plus a GitHub Actions CI workflow covering Linux, Windows, and macOS.
 - Documentation: README, engineering report, changelog, contributing guide, security policy, and generated banner, architecture, and terminal demo images.
 
 [1.0.0]: https://github.com/kmm405sa-cyber/ctxproof/releases/tag/v1.0.0

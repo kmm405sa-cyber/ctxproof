@@ -44,7 +44,7 @@ class CliBasicsTests(unittest.TestCase):
         self.assertEqual(len(payload), len(RULES))
         self.assertEqual(
             set(payload[0]),
-            {"id", "title", "severity", "category", "summary", "fix"},
+            {"id", "title", "severity", "category", "summary", "fix", "confidence"},
         )
 
     def test_explain_known_and_unknown(self) -> None:
@@ -81,7 +81,7 @@ class CliBasicsTests(unittest.TestCase):
             self.assertEqual(code, 1)
             payload = json.loads(out)
             self.assertEqual(payload["tool"], "ctxproof")
-            self.assertEqual(payload["schema"], 1)
+            self.assertEqual(payload["schema"], 2)
             rules = [finding["rule"] for finding in payload["findings"]]
             self.assertIn("SP001", rules)
             self.assertIn("SP002", rules)

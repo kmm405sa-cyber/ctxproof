@@ -159,7 +159,7 @@ class RendererTests(unittest.TestCase):
         payload = json.loads(render_json(self.report))
         self.assertEqual(payload["tool"], "ctxproof")
         self.assertEqual(payload["version"], __version__)
-        self.assertEqual(payload["schema"], 1)
+        self.assertEqual(payload["schema"], 2)
         self.assertEqual(payload["summary"]["errors"], 2)
         self.assertEqual(payload["summary"]["warnings"], 1)
         self.assertEqual(payload["summary"]["infos"], 1)

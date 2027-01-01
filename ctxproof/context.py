@@ -7,7 +7,7 @@ from pathlib import Path
 from .config import Config
 from .gitio import list_repo_files
 from .model import ChangeSet, FileChange
-from .paths import is_code_path, is_doc_path, is_excluded, is_historical_doc
+from .paths import is_code_path, is_doc_path, is_excluded, is_historical_doc, repo_path
 
 MAX_TEXT_BYTES = 2 * 1024 * 1024
 
@@ -98,10 +98,10 @@ class Context:
 
         if rel in self._text_cache:
             return self._text_cache[rel]
-        target = self.root.joinpath(*rel.split("/"))
+        target = repo_path(self.root, rel)
         text: str | None = None
         try:
-            if target.is_file() and target.stat().st_size <= MAX_TEXT_BYTES:
+            if target is not None and target.is_file() and target.stat().st_size <= MAX_TEXT_BYTES:
                 data = target.read_bytes()
                 if b"\0" not in data[:8000]:
                     text = data.decode("utf-8", errors="replace")

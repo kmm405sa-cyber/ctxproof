@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import posixpath
+import re
 
 from ..paths import is_dunder_module, is_test_path, suffix
 from . import make
@@ -43,6 +44,23 @@ _SKIP_BASENAMES = frozenset(
     }
 )
 _JS_EXTS = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs")
+_SKIP_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("unittest skip decorator", re.compile(r"^\s*@(?:unittest\.)?skip(?:If|Unless)?\s*\(")),
+    ("pytest skip marker", re.compile(r"^\s*@pytest\.mark\.skip(?:if)?\s*\(")),
+    ("pytest.skip call", re.compile(r"\bpytest\.skip\s*\(")),
+    ("unittest skipTest call", re.compile(r"\bself\.skipTest\s*\(")),
+    ("Jest/Mocha/Vitest skip", re.compile(r"\b(?:describe|it|test)\.skip\s*\(")),
+    ("Jest/Mocha/Vitest x-prefixed test", re.compile(r"^\s*(?:xit|xdescribe|xtest)\s*\(")),
+    ("JUnit @Disabled", re.compile(r"^\s*@Disabled\b")),
+    ("JUnit @Ignore", re.compile(r"^\s*@Ignore\b")),
+    ("xUnit [Fact(Skip=...)]", re.compile(r"\[(?:Fact|Theory)\s*\([^]]*Skip\s*=")),
+    ("NUnit [Ignore]", re.compile(r"^\s*\[Ignore\b")),
+    ("Go t.Skip call", re.compile(r"\b[tbf]\.Skip(?:f|Now)?\s*\(")),
+    ("Rust #[ignore]", re.compile(r"#\[\s*ignore\b")),
+    ("RSpec pending/xit", re.compile(r"^\s*(?:xit|pending)\b")),
+    ("PHP markTestSkipped", re.compile(r"\bmarkTestSkipped\s*\(")),
+)
+
 _GO_ARCH_SUFFIXES = (
     "_linux",
     "_darwin",
@@ -183,6 +201,39 @@ def check_tst001(ctx) -> list:
                     file=path,
                 )
             )
+    return findings
+
+
+def _is_comment_line(text: str) -> bool:
+    stripped = text.lstrip()
+    if stripped.startswith("#["):
+        # Rust attributes such as #[ignore] are code, not comments.
+        return False
+    return stripped.startswith(("#", "//", "/*", "*", "--"))
+
+
+def check_tst003(ctx) -> list:
+    findings = []
+    for change in ctx.changed_files:
+        if change.is_deleted or not is_test_path(change.path):
+            continue
+        if not (change.added or change.status == "added"):
+            continue
+        for line in change.added:
+            text = line.text
+            if not text.strip() or _is_comment_line(text):
+                continue
+            for label, pattern in _SKIP_PATTERNS:
+                if pattern.search(text):
+                    findings.append(
+                        make(
+                            "TST003",
+                            f"test disabled with {label} added",
+                            file=change.path,
+                            line=line.number,
+                        )
+                    )
+                    break
     return findings
 
 

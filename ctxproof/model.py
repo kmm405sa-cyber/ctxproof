@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
 
 from . import __version__
 from .catalog import SEVERITY_ORDER, SEVERITY_WEIGHT, get_rule
 
 FAIL_THRESHOLDS: tuple[str, ...] = ("error", "warning", "info", "never")
-FORMAT_CHOICES: tuple[str, ...] = ("text", "json", "markdown", "sarif")
-JSON_SCHEMA_VERSION = 1
+FORMAT_CHOICES: tuple[str, ...] = ("text", "json", "markdown", "sarif", "html", "junit")
+JSON_SCHEMA_VERSION = 2
+EVIDENCE_SCHEMA_VERSION = 1
 
 
 @dataclass(frozen=True)
@@ -77,6 +79,11 @@ class ChangeSet:
                 result.add(change.old_path)
         return result
 
+    def added_lines_by_path(self) -> dict[str, set[int]]:
+        """Map every changed path to the line numbers added in the new file."""
+
+        return {change.path: {line.number for line in change.added} for change in self.files}
+
 
 @dataclass(frozen=True)
 class Finding:
@@ -107,6 +114,17 @@ class Finding:
     def fix(self) -> str:
         return self.definition.fix
 
+    @property
+    def confidence(self) -> str:
+        return self.definition.confidence
+
+    @property
+    def fingerprint(self) -> str:
+        """Stable 16-hex fingerprint based on rule, file and message (not line)."""
+
+        payload = f"{self.rule}\0{self.file or ''}\0{self.message}".encode("utf-8")
+        return hashlib.sha256(payload).hexdigest()[:16]
+
     def sort_key(self) -> tuple[int, str, str, int, str]:
         return (
             -SEVERITY_ORDER[self.severity],
@@ -126,6 +144,24 @@ class Finding:
             "line": self.line,
             "message": self.message,
             "fix": self.fix,
+            "confidence": self.confidence,
+            "fingerprint": self.fingerprint,
+        }
+
+
+@dataclass(frozen=True)
+class SuppressedFinding:
+    """A finding hidden by a config suppression or a baseline entry."""
+
+    finding: Finding
+    source: str  # "config" | "baseline"
+    reason: str
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "finding": self.finding.to_dict(),
+            "source": self.source,
+            "reason": self.reason,
         }
 
 
@@ -160,6 +196,9 @@ class Report:
     changes: ChangeSet
     findings: list[Finding]
     fail_on: str = "error"
+    profile: str = "default"
+    suppressed: list[SuppressedFinding] = field(default_factory=list)
+    analysis: dict[str, object] = field(default_factory=dict)
 
     @property
     def errors(self) -> int:
@@ -190,11 +229,24 @@ class Report:
         threshold = SEVERITY_ORDER[self.fail_on]
         return any(SEVERITY_ORDER[f.severity] >= threshold for f in self.findings)
 
+    def failed_for_threshold(self, finding: Finding) -> bool:
+        """Return True when one finding alone meets the configured fail threshold."""
+
+        if self.fail_on == "never":
+            return False
+        return SEVERITY_ORDER[finding.severity] >= SEVERITY_ORDER[self.fail_on]
+
     @property
     def result(self) -> str:
         return "fail" if self.failed else "pass"
 
+    def assessment(self) -> dict[str, object]:
+        from .assessment import assess_report
+
+        return assess_report(self)
+
     def to_dict(self) -> dict[str, object]:
+        assessment = self.assessment()
         return {
             "tool": "ctxproof",
             "version": __version__,
@@ -212,6 +264,13 @@ class Report:
                 "grade": self.grade,
                 "fail_on": self.fail_on,
                 "result": self.result,
+                "profile": self.profile,
+                "suppressed": len(self.suppressed),
+                "risk_score": assessment["score"],
+                "risk_level": assessment["level"],
             },
+            "assessment": assessment,
+            "analysis": self.analysis,
             "findings": [f.to_dict() for f in self.findings],
+            "suppressed": [s.to_dict() for s in self.suppressed],
         }

@@ -1,4 +1,4 @@
-"""ctxproof - offline, context-aware verification for code changes."""
+"""ctxproof - independent verification for AI-generated and human code changes."""
 
-__version__ = "1.0.0"
+__version__ = "2.0.0"
 __all__ = ["__version__"]

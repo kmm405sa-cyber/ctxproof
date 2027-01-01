@@ -108,6 +108,24 @@ def _defs_in_line(line: str, patterns: tuple[re.Pattern[str], ...]) -> list[str]
     return names
 
 
+def defined_symbols_in_text(path: str, text: str) -> list[str]:
+    """Return definition names found by the public line-pattern extractors."""
+
+    patterns = _patterns_for(path)
+    if not patterns:
+        return []
+    names: list[str] = []
+    for line in text.split("\n"):
+        names.extend(_defs_in_line(line, patterns))
+    return names
+
+
+def supports_symbol_extraction(path: str) -> bool:
+    """Return True when a line-pattern symbol extractor exists for ``path``."""
+
+    return bool(_patterns_for(path))
+
+
 def _valid_symbol(name: str) -> bool:
     return len(name) >= 4 and not name.startswith("__") and name not in _SKIP_SYMBOLS
 

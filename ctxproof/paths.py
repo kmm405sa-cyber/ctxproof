@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import fnmatch
+import os
 import re
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 DOC_EXTENSIONS: frozenset[str] = frozenset({".md", ".markdown", ".mdx", ".rst"})
 CODE_EXTENSIONS: frozenset[str] = frozenset(
@@ -87,6 +88,35 @@ def is_dunder_module(path: str) -> bool:
 
     name = PurePosixPath(posix(path)).name
     return name in {"__init__.py", "__main__.py", "__init__.pyi"}
+
+
+def repo_path(root: Path, rel: str) -> Path | None:
+    """Return the resolved path for a repo-relative ``rel`` if it stays inside ``root``.
+
+    Rejects NUL bytes, absolute paths, drive-qualified paths, ``..`` segments,
+    the repository root itself, and symlinks (or junctions) whose real target
+    escapes the repository.
+    """
+
+    if not rel or "\0" in rel:
+        return None
+    normalized = posix(rel)
+    pure = PurePosixPath(normalized)
+    if not pure.parts or pure.is_absolute() or ":" in pure.parts[0]:
+        return None
+    if any(part in {"..", ""} for part in pure.parts):
+        return None
+    root_real = os.path.realpath(root)
+    candidate = os.path.join(root_real, *pure.parts)
+    target_real = os.path.realpath(candidate)
+    try:
+        if os.path.commonpath([root_real, target_real]) != root_real:
+            return None
+    except ValueError:
+        return None
+    if os.path.normcase(target_real) == os.path.normcase(root_real):
+        return None
+    return Path(target_real)
 
 
 def is_excluded(path: str, patterns: tuple[str, ...] | list[str]) -> bool:

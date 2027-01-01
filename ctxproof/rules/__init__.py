@@ -29,12 +29,14 @@ def make(
 
 
 def _registry() -> list[tuple[str, RuleFunc]]:
-    from . import documentation, hygiene, risk, security, tests
+    from . import documentation, hygiene, python_ast, risk, security, security_extra, tests
 
     return [
         ("SP001", security.check_sp001),
         ("SP002", security.check_sp002),
         ("SP003", security.check_sp003),
+        ("SEC001", security_extra.check_sec001),
+        ("SEC002", security_extra.check_sec002),
         ("DOC001", documentation.check_doc001),
         ("DOC002", documentation.check_doc002),
         ("DOC003", documentation.check_doc003),
@@ -42,6 +44,9 @@ def _registry() -> list[tuple[str, RuleFunc]]:
         ("DOC005", documentation.check_doc005),
         ("TST001", tests.check_tst001),
         ("TST002", tests.check_tst002),
+        ("TST003", tests.check_tst003),
+        ("AST001", python_ast.check_ast001),
+        ("AST002", python_ast.check_ast002),
         ("QLT001", hygiene.check_qlt001),
         ("QLT002", hygiene.check_qlt002),
         ("QLT003", hygiene.check_qlt003),
@@ -49,6 +54,12 @@ def _registry() -> list[tuple[str, RuleFunc]]:
         ("DEP001", risk.check_dep001),
         ("REPO001", risk.check_repo001),
     ]
+
+
+def registered_rule_ids() -> tuple[str, ...]:
+    """Return every implemented rule ID in deterministic registry order."""
+
+    return tuple(rule_id for rule_id, _ in _registry())
 
 
 def run_rules(ctx: "Context") -> list[Finding]:

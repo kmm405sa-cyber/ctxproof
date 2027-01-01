@@ -1,13 +1,17 @@
-"""Output renderers: human text, JSON, Markdown and SARIF 2.1.0."""
+"""Output renderers: text, JSON, Markdown, SARIF 2.1.0, HTML and JUnit XML."""
 
 from __future__ import annotations
 
+import html
 import json
+import xml.etree.ElementTree as ET
 from urllib.parse import quote
 
 from . import __version__
+from .assessment import DIMENSION_TITLES, describe_assessment
 from .catalog import RULES, SEVERITY_LABEL
 from .model import Report
+from .textsafe import clean_inline
 
 _SGR: dict[str, str] = {
     "reset": "\x1b[0m",
@@ -43,6 +47,13 @@ _GRADE_STYLE: dict[str, str] = {
     "F": "bright_red",
 }
 
+_RISK_STYLE: dict[str, str] = {
+    "low": "bright_green",
+    "moderate": "yellow",
+    "high": "bright_yellow",
+    "critical": "bright_red",
+}
+
 _SARIF_LEVEL: dict[str, str] = {"error": "error", "warning": "warning", "info": "note"}
 _INFORMATION_URI = "https://github.com/kmm405sa-cyber/ctxproof"
 
@@ -67,6 +78,18 @@ def _summary_counts(report: Report) -> str:
     )
 
 
+def _display_location(finding) -> str:
+    if finding.file:
+        location = clean_inline(finding.file)
+        if finding.line:
+            location = f"{location}:{finding.line}"
+        return location
+    return "repository"
+
+
+# --------------------------------------------------------------------------- text
+
+
 def render_text(report: Report, color: bool = False) -> str:
     """Render a terminal-friendly report, optionally with ANSI styling."""
 
@@ -74,7 +97,7 @@ def render_text(report: Report, color: bool = False) -> str:
     title = _style("ctxproof", "bold", "bright_cyan", color=color)
     version = _style(f"v{__version__}", "dim", color=color)
     separator = _style("\u00b7", "dim", color=color)
-    tagline = _style("offline context verification", "dim", color=color)
+    tagline = _style("independent verification", "dim", color=color)
     lines.append(f"{title} {version} {separator} {tagline}")
     lines.append("")
 
@@ -83,13 +106,15 @@ def render_text(report: Report, color: bool = False) -> str:
         value_text = _style(value, *value_style, color=color) if value_style else value
         lines.append(f"  {label_text}{value_text}")
 
-    meta("Repository", report.repository)
-    meta("Diff", report.label)
+    meta("Repository", clean_inline(report.repository))
+    meta("Diff", clean_inline(report.label))
     changes_value = (
         f"{_plural(report.changes.files_changed, 'file')}, "
         f"+{report.changes.added} -{report.changes.removed}"
     )
     meta("Changes", changes_value)
+    if report.profile != "default":
+        meta("Profile", clean_inline(report.profile))
     lines.append("")
 
     if not report.findings:
@@ -100,32 +125,42 @@ def render_text(report: Report, color: bool = False) -> str:
         )
         lines.append("")
     else:
-        locations = []
-        for finding in report.findings:
-            if finding.file:
-                location = f"{finding.file}:{finding.line}" if finding.line else finding.file
-            else:
-                location = "repository"
-            locations.append(location)
+        locations = [_display_location(finding) for finding in report.findings]
         location_width = min(max(len(loc) for loc in locations), 42)
 
         for finding, location in zip(report.findings, locations):
             label = SEVERITY_LABEL[finding.severity]
             badge = _style(label.ljust(5), *_SEVERITY_STYLE[finding.severity], color=color)
             rule_id = _style(finding.rule.ljust(6), "dim", color=color)
-            heading = _style(finding.title, "bold", color=color)
+            heading = _style(clean_inline(finding.title), "bold", color=color)
             lines.append(f"  {badge}  {rule_id}  {heading}")
 
             location_text = _style(location, "cyan", color=color)
             gap = " " * (location_width - len(location) + 2) if len(location) <= location_width else "  "
-            lines.append(f"    {location_text}{gap}{finding.message}")
+            lines.append(f"    {location_text}{gap}{clean_inline(finding.message)}")
             fix_label = _style("fix", "dim", color=color)
-            lines.append(f"    {fix_label}  {_style(finding.fix, 'gray', color=color)}")
+            lines.append(
+                f"    {fix_label}  {_style(clean_inline(finding.fix), 'gray', color=color)}"
+            )
             lines.append("")
 
     footer_rule = _style("\u2500" * 68, "dim", color=color)
     lines.append(f"  {footer_rule}")
     lines.append(f"  {_style('Summary', 'bold', color=color)}  {_summary_counts(report)}")
+    if report.suppressed:
+        config_count = sum(1 for item in report.suppressed if item.source == "config")
+        baseline_count = len(report.suppressed) - config_count
+        lines.append(
+            f"  {_style('Suppressed', 'bold', color=color)}  "
+            f"{_plural(len(report.suppressed), 'finding')} "
+            f"(config {config_count}, baseline {baseline_count})"
+        )
+
+    assessment = report.assessment()
+    risk_level = str(assessment["level"])
+    risk_text = _style(risk_level, _RISK_STYLE[risk_level], "bold", color=color)
+    risk_line = f"{risk_text} {assessment['score']}/100 \u2014 {describe_assessment(assessment)}"
+    lines.append(f"  {_style('Risk', 'bold', color=color)}      {risk_line}")
 
     grade = report.grade
     score_text = f"{report.score}/100 ({grade})"
@@ -141,33 +176,70 @@ def render_text(report: Report, color: bool = False) -> str:
     return "\n".join(lines) + "\n"
 
 
+# --------------------------------------------------------------------------- JSON
+
+
 def render_json(report: Report) -> str:
-    """Render the stable machine-readable JSON document."""
+    """Render the stable machine-readable JSON document (schema 2)."""
 
     return json.dumps(report.to_dict(), indent=2, ensure_ascii=False) + "\n"
 
 
-def _md_escape_cell(text: str) -> str:
-    return text.replace("|", "\\|").replace("\n", " ")
+# ----------------------------------------------------------------------- Markdown
+
+
+def _md_text(text: object) -> str:
+    """Escape untrusted text for inline Markdown prose and table cells."""
+
+    cleaned = clean_inline(text)
+    return (
+        cleaned.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("|", "\\|")
+    )
+
+
+def _md_code(text: object) -> str:
+    """Wrap untrusted text in a safe Markdown code span."""
+
+    cleaned = clean_inline(text)
+    longest = 0
+    current = 0
+    for ch in cleaned:
+        if ch == "`":
+            current += 1
+            longest = max(longest, current)
+        else:
+            current = 0
+    fence = "`" * (longest + 1)
+    if cleaned.startswith("`") or cleaned.endswith("`") or cleaned.startswith(" ") or cleaned.endswith(" "):
+        return f"{fence} {cleaned} {fence}"
+    return f"{fence}{cleaned}{fence}"
 
 
 def render_markdown(report: Report) -> str:
     """Render a Markdown report suitable for PR comments and job summaries."""
 
     result_label = "FAIL" if report.failed else "PASS"
+    assessment = report.assessment()
     lines = [
         "# ctxproof report",
         "",
         f"**Result:** `{result_label}` \u00b7 **Score:** `{report.score}/100 ({report.grade})` "
+        f"\u00b7 **Risk:** `{assessment['level']}` ({assessment['score']}/100) "
         f"\u00b7 **Fail threshold:** `{report.fail_on}`",
         "",
         "| Metric | Value |",
         "|---|---|",
-        f"| Repository | `{_md_escape_cell(report.repository)}` |",
-        f"| Diff | {_md_escape_cell(report.label)} |",
+        f"| Repository | {_md_code(report.repository)} |",
+        f"| Diff | {_md_text(report.label)} |",
+        f"| Profile | {_md_code(report.profile)} |",
         f"| Files changed | {report.changes.files_changed} |",
         f"| Lines changed | +{report.changes.added} / -{report.changes.removed} |",
         f"| Findings | {_summary_counts(report)} |",
+        f"| Suppressed | {len(report.suppressed)} |",
+        f"| Risk | {_md_text(describe_assessment(assessment))} |",
         "",
         "## Findings",
         "",
@@ -175,26 +247,52 @@ def render_markdown(report: Report) -> str:
     if not report.findings:
         lines.append("No findings. Every enabled rule passed.")
         lines.append("")
-        return "\n".join(lines)
+    else:
+        for index, finding in enumerate(report.findings, start=1):
+            if finding.file:
+                raw_location = (
+                    f"{clean_inline(finding.file)}:{finding.line}"
+                    if finding.line
+                    else clean_inline(finding.file)
+                )
+                location = _md_code(raw_location)
+            else:
+                location = "repository"
+            lines.extend(
+                [
+                    f"### {index}. {clean_inline(finding.title)} (`{finding.rule}`)",
+                    "",
+                    f"- **Severity:** `{finding.severity}` \u00b7 **Confidence:** `{finding.confidence}`",
+                    f"- **Category:** {finding.definition.category_title}",
+                    f"- **Location:** {location}",
+                    f"- **Detail:** {_md_text(finding.message)}",
+                    f"- **Fix:** {_md_text(finding.fix)}",
+                    f"- **Fingerprint:** `{finding.fingerprint}`",
+                    "",
+                ]
+            )
 
-    for index, finding in enumerate(report.findings, start=1):
-        if finding.file:
-            location = f"`{finding.file}:{finding.line}`" if finding.line else f"`{finding.file}`"
-        else:
-            location = "repository"
+    if report.suppressed:
         lines.extend(
             [
-                f"### {index}. {finding.title} (`{finding.rule}`)",
+                "## Suppressed findings",
                 "",
-                f"- **Severity:** `{finding.severity}`",
-                f"- **Category:** {finding.definition.category_title}",
-                f"- **Location:** {location}",
-                f"- **Detail:** {_md_escape_cell(finding.message)}",
-                f"- **Fix:** {_md_escape_cell(finding.fix)}",
-                "",
+                "| Rule | Location | Source | Reason | Fingerprint |",
+                "|---|---|---|---|---|",
             ]
         )
+        for item in report.suppressed:
+            finding = item.finding
+            lines.append(
+                f"| `{finding.rule}` | {_md_code(_display_location(finding))} "
+                f"| {_md_text(item.source)} | {_md_text(item.reason)} "
+                f"| `{finding.fingerprint}` |"
+            )
+        lines.append("")
     return "\n".join(lines).rstrip() + "\n"
+
+
+# --------------------------------------------------------------------------- SARIF
 
 
 def _sarif_rules() -> tuple[list[dict], dict[str, int]]:
@@ -213,7 +311,11 @@ def _sarif_rules() -> tuple[list[dict], dict[str, int]]:
                     "markdown": f"**{rule.title}**\n\n{rule.summary}\n\n**Fix:** {rule.fix}",
                 },
                 "defaultConfiguration": {"level": _SARIF_LEVEL[rule.severity]},
-                "properties": {"category": rule.category, "severity": rule.severity},
+                "properties": {
+                    "category": rule.category,
+                    "severity": rule.severity,
+                    "confidence": rule.confidence,
+                },
             }
         )
     return descriptors, index
@@ -229,22 +331,26 @@ def render_sarif(report: Report) -> str:
             "ruleId": finding.rule,
             "ruleIndex": rule_index[finding.rule],
             "level": _SARIF_LEVEL[finding.severity],
-            "message": {"text": finding.message},
+            "message": {"text": clean_inline(finding.message)},
+            "partialFingerprints": {"ctxproof/v1": finding.fingerprint},
             "properties": {
                 "severity": finding.severity,
                 "category": finding.category,
+                "confidence": finding.confidence,
                 "fix": finding.fix,
+                "fingerprint": finding.fingerprint,
             },
         }
         if finding.file is not None:
             physical: dict = {
-                "artifactLocation": {"uri": quote(finding.file, safe="/")},
+                "artifactLocation": {"uri": quote(clean_inline(finding.file), safe="/")},
             }
             if finding.line is not None and finding.line >= 1:
                 physical["region"] = {"startLine": finding.line}
             result["locations"] = [{"physicalLocation": physical}]
         results.append(result)
 
+    assessment = report.assessment()
     run = {
         "tool": {
             "driver": {
@@ -257,13 +363,17 @@ def render_sarif(report: Report) -> str:
         },
         "results": results,
         "properties": {
-            "repository": report.repository,
+            "repository": clean_inline(report.repository),
             "diffMode": report.mode,
-            "diffLabel": report.label,
+            "diffLabel": clean_inline(report.label),
             "score": report.score,
             "grade": report.grade,
             "failOn": report.fail_on,
             "result": report.result,
+            "profile": report.profile,
+            "riskLevel": assessment["level"],
+            "riskScore": assessment["score"],
+            "suppressed": len(report.suppressed),
         },
     }
     document = {
@@ -272,6 +382,306 @@ def render_sarif(report: Report) -> str:
         "runs": [run],
     }
     return json.dumps(document, indent=2, ensure_ascii=False) + "\n"
+
+
+# ---------------------------------------------------------------------------- HTML
+
+_HTML_CSS = """
+:root { color-scheme: light dark; --bg: #f6f8fa; --card: #ffffff; --text: #1f2328;
+  --muted: #59636e; --border: #d1d9e0; --ok: #1a7f37; --warn: #9a6700; --err: #cf222e;
+  --accent: #0969da; --chip: #eef2f6; }
+@media (prefers-color-scheme: dark) { :root { --bg: #0d1117; --card: #161b22; --text: #e6edf3;
+  --muted: #8b949e; --border: #30363d; --ok: #3fb950; --warn: #d29922; --err: #f85149;
+  --accent: #58a6ff; --chip: #21262d; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+main { max-width: 1040px; margin: 0 auto; padding: 28px 20px 48px; }
+header { display: flex; flex-wrap: wrap; gap: 14px; align-items: center;
+  justify-content: space-between; margin-bottom: 20px; }
+.brand { font-size: 22px; font-weight: 700; letter-spacing: -0.01em; }
+.brand span { color: var(--accent); }
+.sub { color: var(--muted); font-size: 13px; }
+.badges { display: flex; gap: 8px; flex-wrap: wrap; }
+.badge { border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px;
+  font-weight: 600; font-size: 13px; background: var(--card); }
+.badge.pass, .badge.low { color: var(--ok); }
+.badge.fail, .badge.critical, .badge.high, .badge.error { color: var(--err); }
+.badge.warning, .badge.moderate { color: var(--warn); }
+.badge.info { color: var(--accent); }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+  padding: 14px 16px; margin-bottom: 12px; }
+.card h2 { font-size: 15px; margin: 0 0 10px; }
+.meta { display: grid; grid-template-columns: 150px 1fr; gap: 4px 12px; font-size: 14px; }
+.meta dt { color: var(--muted); }
+.meta dd { margin: 0; overflow-wrap: anywhere; }
+code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+.finding { border-left: 4px solid var(--border); }
+.finding.error { border-left-color: var(--err); }
+.finding.warning { border-left-color: var(--warn); }
+.finding.info { border-left-color: var(--accent); }
+.finding h3 { margin: 0 0 6px; font-size: 15px; }
+.finding p { margin: 4px 0; }
+.location { color: var(--accent); overflow-wrap: anywhere; }
+.muted { color: var(--muted); }
+.chip { background: var(--chip); border-radius: 5px; padding: 1px 6px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere; vertical-align: top; }
+th { color: var(--muted); font-weight: 600; }
+.bar { background: var(--chip); border-radius: 4px; height: 8px; width: 120px; overflow: hidden; }
+.bar > span { display: block; height: 100%; background: var(--accent); }
+footer { margin-top: 24px; color: var(--muted); font-size: 12px; }
+@media print { body { background: #fff; } .card { break-inside: avoid; } }
+""".strip()
+
+
+def _esc(value: object) -> str:
+    return html.escape(clean_inline(value), quote=True)
+
+
+def _risk_bar(risk: int) -> str:
+    width = max(0, min(100, int(risk)))
+    return f'<div class="bar" aria-label="risk {width} of 100"><span style="width:{width}%"></span></div>'
+
+
+def render_html(report: Report) -> str:
+    """Render a self-contained, script-free HTML report with all data escaped."""
+
+    assessment = report.assessment()
+    risk_level = str(assessment["level"])
+    result_label = "FAIL" if report.failed else "PASS"
+    result_class = "fail" if report.failed else "pass"
+    parts: list[str] = []
+    parts.append("<!DOCTYPE html>")
+    parts.append('<html lang="en">')
+    parts.append("<head>")
+    parts.append('<meta charset="utf-8">')
+    parts.append('<meta name="viewport" content="width=device-width, initial-scale=1">')
+    parts.append(f"<title>ctxproof report \u2014 {_esc(report.repository)}</title>")
+    parts.append(f"<style>{_HTML_CSS}</style>")
+    parts.append("</head>")
+    parts.append("<body><main>")
+
+    parts.append("<header><div>")
+    parts.append('<div class="brand">ctxproof <span>report</span></div>')
+    parts.append(
+        f'<div class="sub">v{_esc(__version__)} \u00b7 offline verification \u00b7 '
+        "trust the evidence, not the agent</div>"
+    )
+    parts.append("</div><div class=\"badges\">")
+    parts.append(f'<span class="badge {result_class}">{result_label}</span>')
+    parts.append(
+        f'<span class="badge">Score {report.score}/100 ({_esc(report.grade)})</span>'
+    )
+    parts.append(
+        f'<span class="badge {_esc(risk_level)}">Risk {_esc(risk_level)} '
+        f"({_esc(assessment['score'])}/100)</span>"
+    )
+    parts.append("</div></header>")
+
+    parts.append('<section class="card"><h2>Change</h2><dl class="meta">')
+    meta_rows = [
+        ("Repository", _esc(report.repository)),
+        ("Diff", _esc(report.label)),
+        ("Profile", _esc(report.profile)),
+        ("Fail threshold", _esc(report.fail_on)),
+        (
+            "Changes",
+            f"{report.changes.files_changed} files, +{report.changes.added} / -{report.changes.removed}",
+        ),
+        ("Findings", _esc(_summary_counts(report))),
+        ("Suppressed", str(len(report.suppressed))),
+    ]
+    for label, value in meta_rows:
+        parts.append(f"<dt>{label}</dt><dd>{value}</dd>")
+    parts.append("</dl></section>")
+
+    parts.append('<section class="card"><h2>Risk assessment</h2>')
+    parts.append(
+        f'<p>{_esc(describe_assessment(assessment))} '
+        f'<span class="muted">(methodology {_esc(assessment["methodology"])})</span></p>'
+    )
+    parts.append("<table><thead><tr><th>Dimension</th><th>Risk</th><th>Drivers</th></tr></thead><tbody>")
+    drivers_by_dimension = {
+        str(driver["dimension"]): driver for driver in assessment.get("drivers", [])  # type: ignore[union-attr]
+    }
+    for dimension, risk in assessment["dimensions"].items():  # type: ignore[union-attr]
+        driver = drivers_by_dimension.get(dimension)
+        if driver:
+            breakdown = driver["breakdown"]
+            detail = ", ".join(
+                f"{breakdown[s]} {s}" + ("s" if breakdown[s] != 1 else "")
+                for s in ("error", "warning", "info")
+                if breakdown.get(s)
+            )
+        else:
+            detail = '<span class="muted">none</span>'
+        title = DIMENSION_TITLES.get(dimension, dimension)
+        parts.append(
+            f"<tr><td>{_esc(title)}</td><td>{_risk_bar(int(risk))} "
+            f'<span class="mono">{int(risk)}/100</span></td><td>{_esc(detail) if driver else detail}</td></tr>'
+        )
+    parts.append("</tbody></table></section>")
+
+    parts.append('<section><h2>Findings</h2>')
+    if not report.findings:
+        parts.append('<div class="card"><p><strong>No findings.</strong> Every enabled rule passed.</p></div>')
+    else:
+        for finding in report.findings:
+            parts.append(f'<article class="card finding {_esc(finding.severity)}">')
+            parts.append(
+                f'<h3><span class="badge {_esc(finding.severity)}">'
+                f"{_esc(SEVERITY_LABEL[finding.severity])}</span> "
+                f'<code>{_esc(finding.rule)}</code> {_esc(finding.title)}</h3>'
+            )
+            parts.append(
+                f'<p class="location mono">{_esc(_display_location(finding))}</p>'
+            )
+            parts.append(f"<p>{_esc(finding.message)}</p>")
+            parts.append(
+                f'<p class="muted">Confidence: {_esc(finding.confidence)} \u00b7 '
+                f'Category: {_esc(finding.definition.category_title)} \u00b7 '
+                f'Fingerprint: <code>{_esc(finding.fingerprint)}</code></p>'
+            )
+            parts.append(f'<p><strong>Fix:</strong> {_esc(finding.fix)}</p>')
+            parts.append("</article>")
+    parts.append("</section>")
+
+    if report.suppressed:
+        parts.append('<section class="card"><h2>Suppressed findings</h2>')
+        parts.append(
+            "<table><thead><tr><th>Rule</th><th>Location</th><th>Source</th>"
+            "<th>Reason</th><th>Fingerprint</th></tr></thead><tbody>"
+        )
+        for item in report.suppressed:
+            finding = item.finding
+            parts.append(
+                f"<tr><td><code>{_esc(finding.rule)}</code></td>"
+                f"<td>{_esc(_display_location(finding))}</td>"
+                f"<td>{_esc(item.source)}</td><td>{_esc(item.reason)}</td>"
+                f"<td><code>{_esc(finding.fingerprint)}</code></td></tr>"
+            )
+        parts.append("</tbody></table></section>")
+
+    languages = report.analysis.get("languages") if report.analysis else None
+    rules_enabled = report.analysis.get("rules_enabled") if report.analysis else None
+    if languages or rules_enabled:
+        parts.append('<section class="card"><h2>Analysis coverage</h2>')
+        if languages:
+            parts.append(
+                "<table><thead><tr><th>Language</th><th>Files in change</th>"
+                "<th>Analysis level</th></tr></thead><tbody>"
+            )
+            for entry in languages:  # type: ignore[union-attr]
+                parts.append(
+                    f"<tr><td>{_esc(entry['language'])}</td><td>{_esc(entry['files'])}</td>"
+                    f"<td><code>{_esc(entry['level'])}</code></td></tr>"
+                )
+            parts.append("</tbody></table>")
+        if rules_enabled:
+            parts.append(
+                f'<p class="muted">{len(rules_enabled)} rules enabled \u00b7 '  # type: ignore[arg-type]
+                "findings are deterministic evidence, not proof of safety.</p>"
+            )
+        parts.append("</section>")
+
+    parts.append(
+        '<footer>Generated offline by ctxproof. No scripts, no external resources, '
+        "no timestamps. This report describes repository state at scan time.</footer>"
+    )
+    parts.append("</main></body></html>")
+    return "\n".join(parts) + "\n"
+
+
+# --------------------------------------------------------------------------- JUnit
+
+_XML_INVALID = frozenset("\ufffe\uffff")
+
+
+def _xml_safe(value: object) -> str:
+    cleaned = clean_inline(value)
+    out: list[str] = []
+    for ch in cleaned:
+        code = ord(ch)
+        if code in (0x9, 0xA, 0xD):
+            out.append(" ")
+        elif 0x20 <= code <= 0xD7FF or 0xE000 <= code <= 0xFFFD or 0x10000 <= code <= 0x10FFFF:
+            if ch not in _XML_INVALID:
+                out.append(ch)
+    return "".join(out)
+
+
+def render_junit(report: Report) -> str:
+    """Render JUnit XML; findings at or above the fail threshold become failures."""
+
+    assessment = report.assessment()
+    suite = ET.Element("testsuite")
+    suite.set("name", "ctxproof")
+    tests = len(report.findings) if report.findings else 1
+    failures = sum(1 for f in report.findings if report.failed_for_threshold(f))
+    suite.set("tests", str(tests))
+    suite.set("failures", str(failures))
+    suite.set("errors", "0")
+    suite.set("skipped", "0")
+
+    properties = ET.SubElement(suite, "properties")
+    property_values = [
+        ("repository", report.repository),
+        ("diff_mode", report.mode),
+        ("diff_label", report.label),
+        ("profile", report.profile),
+        ("score", str(report.score)),
+        ("grade", report.grade),
+        ("fail_on", report.fail_on),
+        ("result", report.result),
+        ("risk_level", str(assessment["level"])),
+        ("risk_score", str(assessment["score"])),
+        ("suppressed", str(len(report.suppressed))),
+    ]
+    for name, value in property_values:
+        prop = ET.SubElement(properties, "property")
+        prop.set("name", name)
+        prop.set("value", _xml_safe(value))
+
+    if not report.findings:
+        case = ET.SubElement(suite, "testcase")
+        case.set("classname", "ctxproof")
+        case.set("name", "no findings")
+        ET.SubElement(case, "system-out").text = _xml_safe(
+            f"No findings. Score {report.score}/100 ({report.grade}). Risk {assessment['level']}."
+        )
+    else:
+        for finding in report.findings:
+            case = ET.SubElement(suite, "testcase")
+            case.set("classname", _xml_safe(f"ctxproof.{finding.category}"))
+            case.set("name", _xml_safe(f"{finding.rule} {finding.title}"))
+            if finding.file is not None:
+                case.set("file", _xml_safe(finding.file))
+            if finding.line is not None:
+                case.set("line", str(finding.line))
+            detail = (
+                f"{_display_location(finding)}: {finding.message}\n"
+                f"Severity: {finding.severity} | Confidence: {finding.confidence} | "
+                f"Fingerprint: {finding.fingerprint}\nFix: {finding.fix}"
+            )
+            if report.failed_for_threshold(finding):
+                failure = ET.SubElement(case, "failure")
+                failure.set("type", _xml_safe(finding.severity))
+                failure.set("message", _xml_safe(finding.message))
+                failure.text = _xml_safe(detail)
+            else:
+                ET.SubElement(case, "system-out").text = _xml_safe(detail)
+
+    root = ET.Element("testsuites")
+    root.append(suite)
+    ET.indent(root, space="  ")
+    body = ET.tostring(root, encoding="unicode", short_empty_elements=True)
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + body + "\n"
+
+
+# ------------------------------------------------------------------------ dispatch
 
 
 def render(report: Report, fmt: str = "text", *, color: bool = False) -> str:
@@ -285,4 +695,8 @@ def render(report: Report, fmt: str = "text", *, color: bool = False) -> str:
         return render_markdown(report)
     if fmt == "sarif":
         return render_sarif(report)
+    if fmt == "html":
+        return render_html(report)
+    if fmt == "junit":
+        return render_junit(report)
     raise ValueError(f"unknown format: {fmt}")

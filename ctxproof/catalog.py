@@ -8,11 +8,15 @@ SEVERITY_ORDER: dict[str, int] = {"info": 1, "warning": 2, "error": 3}
 SEVERITY_LABEL: dict[str, str] = {"info": "INFO", "warning": "WARN", "error": "ERROR"}
 SEVERITY_WEIGHT: dict[str, int] = {"error": 15, "warning": 5, "info": 1}
 
+CONFIDENCE_LEVELS: tuple[str, ...] = ("low", "medium", "high")
+CONFIDENCE_ORDER: dict[str, int] = {"low": 1, "medium": 2, "high": 3}
+
 CATEGORY_TITLES: dict[str, str] = {
     "security": "Security & secrets",
     "documentation": "Documentation & context",
     "tests": "Tests",
     "hygiene": "Code hygiene",
+    "syntax": "Python AST",
     "risk": "Change risk",
     "dependencies": "Dependencies",
     "repository": "Repository",
@@ -23,8 +27,10 @@ _PREFIX_TO_CATEGORY: tuple[tuple[str, str], ...] = (
     ("DOC", "documentation"),
     ("TST", "tests"),
     ("QLT", "hygiene"),
+    ("AST", "syntax"),
     ("RSK", "risk"),
     ("DEP", "dependencies"),
+    ("SEC", "security"),
     ("SP", "security"),
 )
 
@@ -38,6 +44,8 @@ class RuleDef:
     severity: str
     summary: str
     fix: str
+    confidence: str = "medium"
+    tier: str = "core"
 
     @property
     def category(self) -> str:
@@ -62,6 +70,7 @@ _DEFS: tuple[RuleDef, ...] = (
         "error",
         "Detects credential formats and secret-like assignments in added lines without echoing the value.",
         "Remove the credential from the change and load it from the environment or a secret manager.",
+        confidence="high",
     ),
     RuleDef(
         "SP002",
@@ -69,6 +78,7 @@ _DEFS: tuple[RuleDef, ...] = (
         "error",
         "Flags changes to files that usually hold credentials (.env, private keys, credential stores).",
         "Remove the sensitive file from the change and keep secrets outside the repository.",
+        confidence="high",
     ),
     RuleDef(
         "SP003",
@@ -76,6 +86,23 @@ _DEFS: tuple[RuleDef, ...] = (
         "warning",
         "Warns when a long, high-entropy literal is assigned to a secret-like name.",
         "Confirm the value is not a credential; if it is, load it from the environment.",
+        confidence="medium",
+    ),
+    RuleDef(
+        "SEC001",
+        "Dangerous dynamic execution or unsafe deserialization added",
+        "error",
+        "Detects added code that evaluates dynamic input or deserializes untrusted data with inherently unsafe APIs.",
+        "Replace dynamic evaluation with explicit parsing and use safe deserialization formats (for example JSON or yaml.safe_load).",
+        confidence="high",
+    ),
+    RuleDef(
+        "SEC002",
+        "TLS certificate verification disabled",
+        "error",
+        "Detects added code or configuration that disables TLS certificate verification.",
+        "Keep certificate verification enabled and configure a trusted CA bundle instead.",
+        confidence="high",
     ),
     RuleDef(
         "DOC001",
@@ -83,6 +110,7 @@ _DEFS: tuple[RuleDef, ...] = (
         "error",
         "Checks that relative links and images in changed Markdown files resolve to existing repository paths.",
         "Fix the link target or add the missing file.",
+        confidence="high",
     ),
     RuleDef(
         "DOC002",
@@ -90,6 +118,7 @@ _DEFS: tuple[RuleDef, ...] = (
         "warning",
         "Flags documentation that still mentions a symbol removed by the change.",
         "Update the documentation to match the new public interface.",
+        confidence="medium",
     ),
     RuleDef(
         "DOC003",
@@ -97,6 +126,7 @@ _DEFS: tuple[RuleDef, ...] = (
         "info",
         "Reminds authors to update docs when source files change.",
         "Update the README or docs when behavior or interfaces change.",
+        confidence="low",
     ),
     RuleDef(
         "DOC004",
@@ -104,6 +134,7 @@ _DEFS: tuple[RuleDef, ...] = (
         "warning",
         "Flags a removed command-line flag that documentation still advertises.",
         "Remove or update the documented flag.",
+        confidence="medium",
     ),
     RuleDef(
         "DOC005",
@@ -111,6 +142,7 @@ _DEFS: tuple[RuleDef, ...] = (
         "warning",
         "Finds Markdown links that still point at a file deleted or moved by the change.",
         "Update or remove the link to the removed path.",
+        confidence="high",
     ),
     RuleDef(
         "TST001",
@@ -118,6 +150,7 @@ _DEFS: tuple[RuleDef, ...] = (
         "warning",
         "Warns when a changed source module has no corresponding test file in the repository.",
         "Add a test file that follows the naming convention for this language.",
+        confidence="medium",
     ),
     RuleDef(
         "TST002",
@@ -125,6 +158,31 @@ _DEFS: tuple[RuleDef, ...] = (
         "warning",
         "Flags deleted test files (or test files renamed to non-test paths) so dropped coverage is deliberate.",
         "Replace the deleted coverage or document why the tests are no longer needed.",
+        confidence="high",
+    ),
+    RuleDef(
+        "TST003",
+        "Test skipped or disabled",
+        "warning",
+        "Detects added skip markers that silently disable tests (decorators, skip calls, or skip attributes).",
+        "Remove the skip or link the test to a tracked issue with an explicit reason.",
+        confidence="high",
+    ),
+    RuleDef(
+        "AST001",
+        "Python syntax error",
+        "error",
+        "Parses changed Python files with the standard-library AST and reports syntax errors on added lines.",
+        "Fix the syntax error so the module can be imported and tested.",
+        confidence="high",
+    ),
+    RuleDef(
+        "AST002",
+        "Mutable default argument",
+        "warning",
+        "Detects Python function defaults that are mutable literals (list, dict, set, or comprehension).",
+        "Use None as the default and create the mutable value inside the function body.",
+        confidence="high",
     ),
     RuleDef(
         "QLT001",
@@ -132,6 +190,7 @@ _DEFS: tuple[RuleDef, ...] = (
         "error",
         "Detects unresolved merge conflict markers in added lines.",
         "Resolve the conflict and remove the marker before committing.",
+        confidence="high",
     ),
     RuleDef(
         "QLT002",
@@ -139,6 +198,7 @@ _DEFS: tuple[RuleDef, ...] = (
         "warning",
         "Detects TODO/FIXME/HACK/XXX markers and unimplemented stubs in added code.",
         "Resolve the marker before merge or track it in an issue.",
+        confidence="high",
     ),
     RuleDef(
         "QLT003",
@@ -146,6 +206,7 @@ _DEFS: tuple[RuleDef, ...] = (
         "warning",
         "Detects debugger statements and breakpoints left in added code.",
         "Remove the debug statement before merging.",
+        confidence="high",
     ),
     RuleDef(
         "RSK001",
@@ -153,6 +214,7 @@ _DEFS: tuple[RuleDef, ...] = (
         "warning",
         "Warns when a change exceeds the configured file or changed-line limits.",
         "Split the change into smaller, reviewable units.",
+        confidence="medium",
     ),
     RuleDef(
         "DEP001",
@@ -160,6 +222,7 @@ _DEFS: tuple[RuleDef, ...] = (
         "info",
         "Notes when a dependency lockfile changes without its manifest in the same change.",
         "Check that the lockfile update is intentional and the manifest reflects it.",
+        confidence="medium",
     ),
     RuleDef(
         "REPO001",
@@ -167,6 +230,7 @@ _DEFS: tuple[RuleDef, ...] = (
         "warning",
         "Reports a repository that has no root README file.",
         "Add a README that explains what the project does and how to use it.",
+        confidence="high",
     ),
 )
 
@@ -183,3 +247,17 @@ def rules_in_display_order() -> list[RuleDef]:
     """Return all rules ordered by severity (highest first), then ID."""
 
     return sorted(RULES.values(), key=lambda r: (-SEVERITY_ORDER[r.severity], r.id))
+
+
+def rule_metadata(rule: RuleDef) -> dict[str, object]:
+    """Return the stable machine-readable description of a rule."""
+
+    return {
+        "id": rule.id,
+        "title": rule.title,
+        "severity": rule.severity,
+        "category": rule.category,
+        "summary": rule.summary,
+        "fix": rule.fix,
+        "confidence": rule.confidence,
+    }

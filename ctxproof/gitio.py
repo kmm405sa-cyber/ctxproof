@@ -2,12 +2,46 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
+import tempfile
 from pathlib import Path
 
 from .diffparse import parse_unified_diff
 from .model import ChangeSet, FileChange, Line
-from .paths import is_excluded
+from .paths import is_excluded, repo_path
+
+GIT_TIMEOUT_SECONDS = 60
+MAX_GIT_OUTPUT_BYTES = 64 * 1024 * 1024
+MAX_GIT_STDERR_BYTES = 64 * 1024
+
+# Variables that can redirect git away from the target repository, inject
+# configuration, or launch external helpers. They are removed from the child
+# environment so the inspected repository is always the one in `cwd`.
+_STRIPPED_GIT_ENV: frozenset[str] = frozenset(
+    {
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_COMMON_DIR",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_EXTERNAL_DIFF",
+        "GIT_DIFF_OPTS",
+        "GIT_CONFIG",
+        "GIT_CONFIG_GLOBAL",
+        "GIT_CONFIG_SYSTEM",
+        "GIT_CONFIG_PARAMETERS",
+        "GIT_CONFIG_COUNT",
+        "GIT_CEILING_DIRECTORIES",
+        "GIT_NAMESPACE",
+        "GIT_PREFIX",
+        "GIT_SSH",
+        "GIT_SSH_COMMAND",
+        "GIT_ASKPASS",
+        "GIT_PAGER",
+    }
+)
 
 _DIFF_OPTIONS: tuple[str, ...] = (
     "-c",
@@ -29,23 +63,57 @@ class GitError(Exception):
     """Raised when git is unavailable or a git command fails."""
 
 
+def git_env(base: dict[str, str] | None = None) -> dict[str, str]:
+    """Return a child environment for git with redirecting/helper variables removed."""
+
+    env = dict(os.environ if base is None else base)
+    for name in list(env):
+        if name in _STRIPPED_GIT_ENV:
+            del env[name]
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    env["GIT_OPTIONAL_LOCKS"] = "0"
+    env["GIT_PAGER"] = "cat"
+    return env
+
+
 def _try_git(
     root: Path, args: list[str], *, input_bytes: bytes | None = None
 ) -> tuple[int, bytes, bytes]:
-    try:
-        proc = subprocess.run(
-            ["git", *args],
-            cwd=str(root),
-            input=input_bytes,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            check=False,
-        )
-    except FileNotFoundError as exc:
-        raise GitError("git executable not found; install git and retry") from exc
-    except OSError as exc:
-        raise GitError(f"cannot run git: {exc}") from exc
-    return proc.returncode, proc.stdout, proc.stderr
+    """Run git with a timeout, a sanitized environment and bounded output capture.
+
+    Output is streamed to temporary files rather than pipes so a hostile or huge
+    repository cannot exhaust memory: stdout is read up to ``MAX_GIT_OUTPUT_BYTES + 1``
+    (so :func:`run_git` can detect oversize output) and stderr up to
+    ``MAX_GIT_STDERR_BYTES``.
+    """
+
+    with tempfile.TemporaryFile() as out_file, tempfile.TemporaryFile() as err_file:
+        try:
+            proc = subprocess.Popen(
+                ["git", *args],
+                cwd=str(root),
+                stdin=subprocess.PIPE if input_bytes is not None else subprocess.DEVNULL,
+                stdout=out_file,
+                stderr=err_file,
+                env=git_env(),
+            )
+        except FileNotFoundError as exc:
+            raise GitError("git executable not found; install git and retry") from exc
+        except OSError as exc:
+            raise GitError(f"cannot run git: {exc}") from exc
+        try:
+            proc.communicate(input=input_bytes, timeout=GIT_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired as exc:
+            proc.kill()
+            proc.communicate()
+            raise GitError(
+                f"git {' '.join(args[:2])} timed out after {GIT_TIMEOUT_SECONDS}s"
+            ) from exc
+        out_file.seek(0)
+        out = out_file.read(MAX_GIT_OUTPUT_BYTES + 1)
+        err_file.seek(0)
+        err = err_file.read(MAX_GIT_STDERR_BYTES)
+    return proc.returncode, out, err
 
 
 def run_git(root: Path, args: list[str], *, input_bytes: bytes | None = None) -> bytes:
@@ -55,6 +123,10 @@ def run_git(root: Path, args: list[str], *, input_bytes: bytes | None = None) ->
     if code != 0:
         detail = err.decode("utf-8", errors="replace").strip()
         raise GitError(detail or f"git {' '.join(args)} failed with exit code {code}")
+    if len(out) > MAX_GIT_OUTPUT_BYTES:
+        raise GitError(
+            f"git output exceeded {MAX_GIT_OUTPUT_BYTES} bytes; narrow the diff range or add excludes"
+        )
     return out
 
 
@@ -96,7 +168,9 @@ def _untracked_changes(root: Path, excludes: tuple[str, ...]) -> list[FileChange
         rel = raw.decode("utf-8", errors="replace").replace("\\", "/")
         if is_excluded(rel, excludes):
             continue
-        target = root.joinpath(*rel.split("/"))
+        target = repo_path(root, rel)
+        if target is None:
+            continue
         try:
             if not target.is_file():
                 continue
@@ -126,6 +200,16 @@ def _diff_text(root: Path, extra_args: list[str]) -> str:
     return out.decode("utf-8", errors="replace")
 
 
+def _validate_ref_argument(value: str, *, flag: str) -> str:
+    """Reject revision arguments that git could parse as options or that are malformed."""
+
+    if not value or not value.strip():
+        raise GitError(f"{flag} requires a non-empty git revision")
+    if value.startswith("-") or "\0" in value or "\n" in value or "\r" in value:
+        raise GitError(f"invalid revision for {flag}: {value!r}")
+    return value.strip()
+
+
 def collect_changes(
     root: Path,
     *,
@@ -139,6 +223,10 @@ def collect_changes(
     selected = sum(bool(option) for option in (staged, base, range_spec))
     if selected > 1:
         raise GitError("choose only one of --staged, --base or --range")
+    if base is not None:
+        base = _validate_ref_argument(base, flag="--base")
+    if range_spec is not None:
+        range_spec = _validate_ref_argument(range_spec, flag="--range")
 
     has_head = _head_exists(root)
     include_untracked = False
@@ -159,12 +247,14 @@ def collect_changes(
         mode = "range"
         label = f"commit range {range_spec}"
     elif base:
-        code, out, _ = _try_git(root, ["rev-parse", "--verify", "--quiet", f"{base}^{{commit}}"])
+        code, out, _ = _try_git(
+            root, ["rev-parse", "--verify", "--quiet", "--end-of-options", f"{base}^{{commit}}"]
+        )
         if code != 0:
             raise GitError(f"cannot resolve base ref: {base}")
         if not has_head:
             raise GitError("--base requires at least one commit (HEAD is missing)")
-        code, mb_out, _ = _try_git(root, ["merge-base", base, "HEAD"])
+        code, mb_out, _ = _try_git(root, ["merge-base", "--end-of-options", base, "HEAD"])
         merge_base = mb_out.decode("ascii", errors="replace").strip()
         if code != 0 or not merge_base:
             raise GitError(f"no common ancestor between '{base}' and HEAD")
@@ -192,8 +282,18 @@ def collect_changes(
     return ChangeSet(files=files, mode=mode, label=label)
 
 
-def list_repo_files(root: Path) -> list[str]:
-    """Return existing repository files (tracked and untracked, gitignore-aware)."""
+def head_commit(root: Path) -> str | None:
+    """Return the full commit hash of HEAD, or ``None`` for an unborn branch."""
+
+    code, out, _ = _try_git(root, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])
+    if code != 0:
+        return None
+    text = out.decode("ascii", errors="replace").strip()
+    return text or None
+
+
+def list_repo_entries(root: Path) -> list[str]:
+    """Return every path reported by git (tracked and untracked, not ignored)."""
 
     out = run_git(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
     seen: set[str] = set()
@@ -205,6 +305,16 @@ def list_repo_files(root: Path) -> list[str]:
         if rel in seen:
             continue
         seen.add(rel)
-        if (root / rel).is_file():
+        result.append(rel)
+    return result
+
+
+def list_repo_files(root: Path) -> list[str]:
+    """Return existing, safely contained repository files (gitignore-aware)."""
+
+    result: list[str] = []
+    for rel in list_repo_entries(root):
+        target = repo_path(root, rel)
+        if target is not None and target.is_file():
             result.append(rel)
     return result

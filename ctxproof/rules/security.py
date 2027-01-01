@@ -43,6 +43,20 @@ _SPECIFIC_SECRETS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
 )
 
+_WEBHOOK_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "Slack webhook URL",
+        re.compile(r"https://hooks\.slack\.com/services/T[A-Z0-9]+/B[A-Z0-9]+/[A-Za-z0-9]+"),
+    ),
+    (
+        "Discord webhook URL",
+        re.compile(r"https://(?:discord|discordapp)\.com/api/webhooks/\d+/[A-Za-z0-9_-]+"),
+    ),
+)
+_URL_CREDENTIAL_RE = re.compile(
+    r"\b[a-zA-Z][a-zA-Z0-9+.-]*://[^/\s:@]+:(?P<password>[^/\s@]+)@[^\s/]+"
+)
+
 _SECRET_NAME_HINT = re.compile(
     r"(?i)(?:api[_-]?key|apikey|secret|token|password|passwd|credential|"
     r"private[_-]?key|access[_-]?key)"
@@ -158,6 +172,23 @@ def _secret_in_line(text: str) -> str | None:
         if any(marker in upper for marker in _SAMPLE_MARKERS):
             continue
         return f"possible {label} added (value hidden)"
+
+    for label, pattern in _WEBHOOK_PATTERNS:
+        match = pattern.search(text)
+        if match is None:
+            continue
+        upper = match.group(0).upper()
+        if any(marker in upper for marker in _SAMPLE_MARKERS):
+            continue
+        return f"possible {label} added (value hidden)"
+
+    url_match = _URL_CREDENTIAL_RE.search(text)
+    if url_match is not None:
+        password = url_match.group("password")
+        if not _looks_like_placeholder(password) and not any(
+            marker in password.upper() for marker in _SAMPLE_MARKERS
+        ):
+            return "possible URL with embedded credentials added (value hidden)"
 
     for pattern in (_TYPED_ASSIGN_RE, _QUOTED_ASSIGN_RE, _ENV_ASSIGN_RE):
         match = pattern.search(text)

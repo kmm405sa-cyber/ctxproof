@@ -5,24 +5,30 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ctxproof"
 dynamic = ["version"]
-description = "Offline, context-aware verification for code changes: secrets, docs drift, missing tests and review risk in one deterministic, zero-dependency CLI."
+description = "The independent verification layer for AI-generated and human code: offline, deterministic, evidence-based change verification."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Riv0Labs" }]
 keywords = [
+    "agent-verification",
+    "ai-agents",
+    "ai-code-review",
     "cli",
     "code-quality",
     "code-review",
     "developer-tools",
     "documentation",
+    "evidence",
     "git",
+    "mcp",
     "offline",
     "pre-commit",
     "python",
     "secrets-detection",
     "static-analysis",
+    "supply-chain",
     "zero-dependencies",
 ]
 classifiers = [
@@ -48,6 +54,8 @@ Repository = "https://github.com/kmm405sa-cyber/ctxproof"
 Issues = "https://github.com/kmm405sa-cyber/ctxproof/issues"
 Changelog = "https://github.com/kmm405sa-cyber/ctxproof/blob/main/CHANGELOG.md"
 Documentation = "https://github.com/kmm405sa-cyber/ctxproof/blob/main/docs/REPORT.md"
+Security = "https://github.com/kmm405sa-cyber/ctxproof/security/policy"
+Contributing = "https://github.com/kmm405sa-cyber/ctxproof/blob/main/CONTRIBUTING.md"
 
 [project.scripts]
 ctxproof = "ctxproof.cli:main"

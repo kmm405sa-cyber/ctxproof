@@ -1,0 +1,20 @@
+{
+  "mcpServers": {
+    "ctxproof": {
+      "command": "ctxproof",
+      "args": ["mcp"],
+      "disabled": false,
+      "alwaysAllow": [
+        "ctxproof_check",
+        "ctxproof_verify_contract",
+        "ctxproof_impact",
+        "ctxproof_evidence_status",
+        "ctxproof_policy_status",
+        "ctxproof_sandbox_status",
+        "ctxproof_list_rules",
+        "ctxproof_explain_rule",
+        "ctxproof_languages"
+      ]
+    }
+  }
+}

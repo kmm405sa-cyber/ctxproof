@@ -1,9 +1,11 @@
 # Threat Model
 
-Version: 2.1.0 baseline & target threat model (`release/v2.1.0`).  
-Methodology: Asset-centric STRIDE/trust-boundary analysis tailored to offline static verification, agent contract evaluation, constrained execution, and cryptographic evidence verification.
+Version: 2.2.0 target & working-tree threat model (`release/v2.2.0`).  
+Methodology: Asset-centric STRIDE and trust-boundary analysis for offline static verification, lexical and Python AST analysis, agent contract evaluation, constrained command execution, archive/bundle verification, cryptographic signing, and the read-only MCP stdio server when executed against untrusted repositories.
 
-Scope: `ctxproof` CLI, analyzer rules, agent verification engine, policy evaluator, execution security layer, evidence manifest/signing tools, and the read-only MCP stdio server when executed against untrusted repositories.
+Scope: `ctxproof` CLI, analyzer rules (`25` rules across `8` categories), multi-language lexical tokenizers ([lang_parsers.py](../ctxproof/lang_parsers.py)), Python AST & intraprocedural dataflow ([astpy.py](../ctxproof/astpy.py)), agent verification engine ([agent.py](../ctxproof/agent.py)), structured test report verification ([test_evidence.py](../ctxproof/test_evidence.py)), policy evaluator ([policy.py](../ctxproof/policy.py)), execution security layer ([execsec.py](../ctxproof/execsec.py)), evidence manifests/signing/archive bundles ([evidence.py](../ctxproof/evidence.py), [signing.py](../ctxproof/signing.py), [archives.py](../ctxproof/archives.py)), and the read-only MCP stdio server ([mcp.py](../ctxproof/mcp.py)).
+
+For the point-in-time status of Stage A/B implemented controls versus pending Stage C targets on `release/v2.2.0`, see [SECURITY_AUDIT_2_2.md](SECURITY_AUDIT_2_2.md).
 
 ---
 
@@ -11,86 +13,92 @@ Scope: `ctxproof` CLI, analyzer rules, agent verification engine, policy evaluat
 
 | Asset | Security Goal |
 |---|---|
-| Operator workstation & CI runner | Untrusted repository content cannot execute arbitrary commands, escape repository bounds, leak environment credentials, or inject terminal/markup/XML payloads |
+| Operator workstation & CI runner | Untrusted repository content and untrusted `.zip` verification bundles cannot execute arbitrary commands, escape repository/destination bounds, unpack symlinks or zip-bombs, leak environment credentials, or inject terminal/markup/XML payloads |
 | Repository & host credentials | Secrets in inspected diffs, files, environment variables, or test output must never be echoed into findings, logs, baselines, or manifests; private signing keys must never enter source control or telemetry |
-| Policy & rule integrity | Untrusted `.ctxproof.toml` and `.ctxproof-contract.toml` inputs cannot silently weaken external operator-supplied policies or grant execution privileges |
-| Verification integrity & authenticity | Integrity detects corruption/tampering; cryptographic signatures (when configured with a trusted public key) authenticate who signed an evidence manifest |
-| Evidence freshness & anti-replay | Reused, stale, replayed, or cross-repository/cross-HEAD evidence manifests fail verification visibly |
-| Process availability | Bounded memory, file sizes, nesting depth, graph size, MCP requests, and subprocess execution prevent unbounded resource exhaustion |
-| Offline privacy | Core analysis, CLI, and MCP make zero network calls and collect zero telemetry |
+| Policy & rule integrity | Untrusted `.ctxproof.toml` and `.ctxproof-contract.toml` inputs cannot silently weaken external operator-supplied policies or grant execution privileges; child policies (`extends`) cannot weaken parent constraints; optional Ed25519 policy signatures authenticate operator policies |
+| Verification integrity & authenticity | Integrity checks (strict canonical JSON rejecting `NaN`/`Infinity`, SHA-256 digests, and `ctxproof-bundle-v1` archive checksums) detect corruption/tampering; cryptographic signatures (when configured with an explicit external trust store or public key) authenticate who signed an evidence manifest or policy |
+| Evidence freshness & anti-replay | Reused, stale, replayed, contradictory, or cross-repository/cross-HEAD evidence manifests and duplicate/conflicting/fabricated test reports fail verification visibly |
+| Process availability | Bounded memory, file sizes, lexer input lengths, nesting depth, archive entry/decompression bounds, graph size, MCP requests, and subprocess execution prevent unbounded resource exhaustion |
+| Offline privacy | Core analysis, CLI, bundle verification, and MCP make zero network calls and collect zero telemetry |
 
 ---
 
 ## 2. Attacker Profiles & Assumptions
 
 ### Attacker Models
-1. **Malicious or compromised repository contributor / AI coding agent output:** Controls repository files, commits, branch names, diffs, filenames, `.ctxproof.toml`, `.ctxproof-contract.toml`, `.gitmodules`, `.git/config`, symlinks/junctions, and generated test reports.
-2. **Forged-evidence / replay attacker:** Attempts to alter manifest fields, replay valid evidence from an older commit, different branch, or different repository, or present an unsigned/untrusted manifest as verified.
-3. **Compromised local test script (`--run-checks`):** Attempts to spawn background processes, read environment secrets, mutate inspected repository files, forge passing test output, or exhaust CPU/memory/stdout.
-4. **Misbehaving local MCP client:** Sends oversized JSON-RPC lines, deeply nested JSON, path-traversal arguments, or rapid scan requests.
+1. **Malicious or compromised repository contributor / AI coding agent output:** Controls repository files, commits, branch names, diffs, filenames, `.ctxproof.toml`, `.ctxproof-contract.toml`, `.gitmodules`, `.git/config`, symlinks/junctions, disguised comment/string payloads, vacuous tests or silent exception handlers, and generated test reports (including JUnit XML or TAP with duplicate/conflicting/inflated counts).
+2. **Forged-evidence, replay, or malicious bundle attacker:** Attempts to alter manifest fields (including non-finite JSON values or contradictory claim/verdict entries), replay valid evidence from an older commit, different branch, or different repository, present an unsigned/untrusted manifest as verified, or supply a crafted `.zip` verification bundle containing zip-slip traversal entries, symlink members, duplicate names, spoofed uncompressed-size headers (zip-bombs), or an embedded attacker trust store.
+3. **Policy-weakening contributor:** Attempts to override `--policy` constraints via repository `.ctxproof.toml` or bypass inherited parent policy protections via a child `extends` policy.
+4. **Compromised local test script (`--run-checks`):** Attempts to spawn background processes, read environment secrets, mutate inspected repository files, leave stale test reports on disk, forge passing test output while exiting `0`, or exhaust CPU/memory/stdout.
+5. **Misbehaving local MCP client:** Sends oversized JSON-RPC lines, deeply nested JSON, path-traversal arguments, or rapid scan/verification requests.
 
 ### Trusted Computing Base (Assumptions)
-- The installed Python runtime, `git` binary, OS kernel, and optional `cryptography` library / sandbox backend binaries are trusted and uncompromised.
+- The installed Python runtime, `git` binary, OS kernel, and optional `cryptography`, `tree_sitter`, or OS isolation binaries (`bwrap`, `firejail`, `podman`, `sandbox-exec`) are trusted and uncompromised.
 - In signing workflows, private keys are generated, stored, and protected by the signer outside the repository.
-- Where `--policy PATH` or `--trust-store PATH` is supplied outside the repository by an operator/CI system, those operator inputs are trusted.
+- Where `--policy PATH`, `--trust-store PATH`, or `--public-key PATH` is supplied outside the repository (and outside untrusted archives) by an operator/CI system, those operator inputs are trusted.
 
 ---
 
 ## 3. Trust Boundaries
 
-1. **Untrusted repository -> `ctxproof` core scanner & parsers:** Every file, path, diff hunk, manifest, lockfile, contract, baseline, and local `.ctxproof.toml` is untrusted input.
-2. **Trusted operator (`CLI`, `--policy`, `--trust-store`) -> Policy evaluator:** Operator policy takes strict precedence; repository config cannot disable mandatory rules, suppress forbidden findings, or enable command execution.
-3. **Trusted operator (`--run-checks`, `--sandbox`) -> Execution security layer (`execsec`):** Commands run only when explicitly authorized; direct execution is restricted (env allowlist + secret strip + bounded capture), never mistaken for full OS sandboxing unless an isolated sandbox backend succeeds.
-4. **Signer private key -> Verifier trust store:** Integrity hashes detect edits; only verified signatures against non-revoked trusted public keys establish signer authenticity.
+1. **Untrusted repository & untrusted `.zip` bundles -> `ctxproof` core scanner, parsers & archive verifier:** Every file, path, diff hunk, manifest, lockfile, contract, baseline, test report, local `.ctxproof.toml`, and `ctxproof-bundle-v1` archive is untrusted input. Trust stores and public keys are **never** auto-loaded from inside an inspected repository or untrusted `.zip` bundle.
+2. **Trusted operator (`CLI`, external `--policy`, `extends` parent chain, `--trust-store`) -> Policy evaluator:** Operator policy takes strict precedence; repository config cannot disable mandatory rules, suppress forbidden findings, or enable command execution; child policies (`extends`) cannot weaken parent constraints; detached Ed25519 policy signatures (`ctxproof-policy-signature-v1`) bind policy bytes to trusted signers when enabled.
+3. **Trusted operator (`--run-checks`, `--sandbox`) -> Execution security layer (`execsec`):** Commands run only when explicitly authorized; direct execution is restricted (env allowlist + secret strip + bounded capture), never mistaken for OS isolation unless an isolated sandbox backend succeeds.
+4. **Signer private key -> External verifier trust store:** Integrity hashes detect edits; only verified Ed25519 signatures against non-revoked, unexpired external trusted public keys establish signer authenticity.
 5. **MCP client -> `ctxproof mcp`:** Local stdio transport without auth; tools are strictly read-only, size-bounded, and fail closed on invalid parameters or policy blocks.
 
 ---
 
-## 4. Threat Matrix (Coverage, Mitigations & Target Controls)
+## 4. Threat Matrix (v2.2.0 Controls & Status)
 
-| # | Threat Area | v2.0.0 Baseline Control | v2.1.0 Implemented Control |
+| # | Threat Area | v2.1.0 Control | v2.2.0 Control & Verification Status |
 |---|---|---|---|
-| T1 | **Untrusted repositories & malicious AI-generated code** | Parsed as data only; no imports/exec of repo code; `--no-ext-diff --no-textconv` | Add Python AST checks for `SEC001`/`SEC002`, supply-chain checks (`DEP002`), per-rule error isolation |
-| T2 | **Malicious task contracts & forged agent claims** | Strict TOML schema 1, required claims, deterministic checks (`unverified` for unsupported) | Contract execution separated from contract text via trusted `--policy`, scope/forbidden path enforcement, optional contract signatures |
-| T3 | **Forged verification evidence** | Canonical SHA-256 self-digest (`hmac.compare_digest`), invalid verdict hidden | Optional Ed25519 signatures (via PyCA `cryptography`), key IDs, domain separation, revocation/rotation, explicit integrity vs authenticity states |
-| T4 | **Compromised test scripts (`--run-checks`)** | Disabled by default; `shell=False`, 1-300s timeout, DEVNULL output, repo mutation guard in `evidence create` | Centralized `execsec`: env allowlist, secret scrubbing, process-tree kill on timeout, bounded redacted output, structured test report verification, optional sandbox backends (fail-closed) |
-| T5 | **Untrusted Git configuration** | Sanitized `GIT_*` env vars, `--no-ext-diff`, `--no-textconv`, `--no-color`, `--end-of-options` | Isolate `GIT_CONFIG_GLOBAL=devnull`, `GIT_CONFIG_NOSYSTEM=1`, `-c core.fsmonitor=false`, `-c core.hooksPath` safe override; classify bare/shallow/worktree/submodules |
-| T6 | **Malicious filenames & terminal/markup injection** | `clean_inline` strips C0/C1/Cf/Cs; Markdown/HTML/JUnit/SARIF escape; URI quoting | Fix GFM pipe escaping inside table code spans (`_md_table_code`), normalize empty/zero line fields, distinguish HTML severity badges |
-| T7 | **Symlinks, junctions & filesystem traversal** | `repo_path` resolves real paths under root; escaping links skipped; `worktree_digest` does not follow links | Add explicit checks for UNC paths, Windows device paths/names, junctions/reparse points, special files (`stat.S_ISREG` / FIFO/socket rejection), case/Unicode path collisions, `O_NOFOLLOW` where supported |
-| T8 | **Unauthorized file access & TOCTOU races** | Atomic `mkstemp` + `os.replace` writes; containment checks before reads | Safe descriptor checks (`S_ISREG`), `O_NOFOLLOW` guarded reads, pre/post state verification |
-| T9 | **Dependency & supply-chain compromise** | Zero mandatory runtime deps; pinned action SHAs; `DEP001` lockfile drift | Manifest URL/unpinned dependency risk checks (`DEP002`), CycloneDX SBOM generation, strict `[signing]` optional isolation |
-| T10 | **Malicious MCP requests** | Read-only tool allowlist, `additionalProperties: false`, type checks, pre-init guard | Per-message byte cap (`readline` bound), JSON nesting depth limit, `notifications/cancelled` handling, secret redaction |
-| T11 | **Resource exhaustion (files, XML, AST, graph)** | 2 MiB read cap, 1 MiB config/contract, 4 MiB evidence, 8 MiB baseline, 64 MiB git output | Centralized `ResourceBudget` tracking total bytes/files/graph/AST complexity, DTD/entity-rejecting XML parser, `coverage_complete` flag so truncated runs never claim full pass |
-| T12 | **Concurrent repository modifications** | Pre/post state check in `evidence create --run-checks` | Extend state stability verification across `verify` / `evidence create`, emit explicit `inconclusive`/`stale` on mid-run changes |
-| T13 | **Environment variable leakage & credential exposure** | Secret rule messages hide values; `SP002` avoids reading sensitive file bytes; baselines omit source lines | Strict subprocess env allowlist + explicit `*TOKEN*`/`*SECRET*`/`*KEY*`/`*PASSWORD*` stripping in `execsec`; test output secret redaction; cache poisoning prevention |
-| T14 | **Evidence replay & substitution** | Binds `head`, `worktree_digest`, `diff_sha256`, `contract.sha256` | Evidence v2 binds `repository` identity, `git_tree`, `submodules`, `policy_digest`, `rules_digest`, analyzer versions, optional `challenge_nonce`, and separates deterministic core from volatile metadata |
-| T15 | **Policy tampering** | Strict TOML key rejection | External `--policy` hierarchy preventing repo config/contract overrides, detecting forbidden rule disablement/suppressions |
-| T16 | **Compromised verification environments** | Inherent limit; OS/Python/git trusted | Signed evidence + explicit `execution_metadata` & `sandbox_backend` provenance distinguish trusted CI/isolated runs from unverified developer hosts |
+| T1 | **Untrusted repositories & malicious AI-generated code** | Parsed as data only; Python AST `SEC001`/`SEC002`; per-rule isolation | **Implemented:** Multi-language lexical tokenizers in [lang_parsers.py](../ctxproof/lang_parsers.py) (`MAX_LEXER_CHARS = 512_000`) strip comments/strings before pattern scanning (`SEC001`/`SEC002`) and symbol extraction; Python AST adds intraprocedural dataflow heuristic (`python_dataflow_hits`), silent broad/bare except detection (`AST003`), unreachable statement detection (`AST004`), and vacuous assertion detection (`TST004`) across 25 catalog rules (`AST003` and `TST004` also inspect lexed non-Python code) |
+| T2 | **Malicious task contracts & forged agent claims** | Schema 1/2 TOML contracts, 15 claim kinds, `[scope]` enforcement | **Implemented:** Adds normalized 7-state `VERIFICATION_STATES` (`VERIFIED`, `PARTIALLY_VERIFIED`, `FAILED`, `INCONCLUSIVE`, `UNVERIFIABLE`, `POLICY_VIOLATION`, `NOT_APPLICABLE`), per-claim `state`, `evidence_source`, `confidence_limitations`, and `remediation` in [agent.py](../ctxproof/agent.py); syntax-aware claim verification across lexed languages |
+| T3 | **Forged verification evidence & policy artifacts** | Canonical SHA-256 self-digest (`hmac.compare_digest`), optional Ed25519 evidence signatures | **Implemented:** Strict `canonical_json_bytes(..., allow_nan=False)` rejects `NaN`/`Infinity`; full `sha256:<64-hex>` SPKI fingerprints (`compute_key_fingerprint`); detached Ed25519 policy signatures (`ctxproof-policy-signature-v1\0`) in [signing.py](../ctxproof/signing.py); `_validate_v2_blocks` in [evidence.py](../ctxproof/evidence.py) rejects duplicate claim IDs or `verdict == "verified"` contradicting non-verified required claims |
+| T4 | **Compromised test scripts (`--run-checks`) & execution isolation** | `execsec.py`: `shell=False`, env allowlist, secret stripping, process-tree kill, 512 KiB capture caps, Linux `bwrap`/`firejail`, fail-closed `--require-sandbox` | **Implemented:** Adds Windows Job Objects (`windows-job-object`, labeled `resource-bounded`, never advertised as an OS sandbox), POSIX `resource.setrlimit` CPU/memory bounds, rootless `podman` and macOS `sandbox-exec` probes, `doctor --sandbox`, and fail-closed `--require-sandbox` |
+| T5 | **Untrusted Git configuration** | Isolated `GIT_CONFIG_GLOBAL=devnull`, `GIT_CONFIG_NOSYSTEM=1`, `core.fsmonitor=false`, `diff.external=`, `protocol.file.allow=never`, bare-repo block, submodule states | **Implemented (unchanged from v2.1.0):** Hardened read-only wrapper in [gitio.py](../ctxproof/gitio.py) with validated ref args (`--end-of-options`) and 60s timeout |
+| T6 | **Malicious filenames & terminal/markup injection** | `clean_inline`, Markdown `_md_table_code`, HTML escaping (no scripts), ElementTree XML, SARIF URI quoting | **Implemented (unchanged from v2.1.0):** All renderers in [render.py](../ctxproof/render.py) and [textsafe.py](../ctxproof/textsafe.py) sanitize untrusted inputs |
+| T7 | **Symlinks, junctions & filesystem traversal** | `repo_path`, `O_NOFOLLOW`/`S_ISREG`, UNC/DOS device guards, junctions, case/Unicode NFC collision checks | **Implemented:** Preserved in [paths.py](../ctxproof/paths.py) and extended to zip archives in [archives.py](../ctxproof/archives.py) |
+| T8 | **Unauthorized file access & TOCTOU races** | `O_NOFOLLOW`, inode/size check before/after open, atomic `mkstemp` + `os.replace`, pre/post state guard in `evidence create --run-checks` | **Implemented:** Preserved across [paths.py](../ctxproof/paths.py) and [evidence.py](../ctxproof/evidence.py); bundle extraction enforces post-resolution `os.path.commonpath` checks |
+| T9 | **Dependency & supply-chain compromise** | Zero mandatory deps, `DEP001`, `DEP002`, CycloneDX SBOM | **Implemented:** Added `blocked_packages` and `allowed_package_sources` policy controls on added manifest lines in [policy.py](../ctxproof/policy.py); optional `tree_sitter` detection via `importlib.util.find_spec` without adding core dependencies |
+| T10 | **Malicious MCP requests** | 6 read-only tools, 1 MiB line cap, JSON depth 64, arg bounds, `notifications/cancelled`, secret redaction | **Implemented:** Expanded to **9 read-only tools** (`ctxproof_verify_contract`, `ctxproof_sandbox_status`, `ctxproof_policy_status` added), all strictly passive (`run_checks=False`), size/depth-bounded, and error-redacted |
+| T11 | **Resource exhaustion (files, XML, AST, lexer, graph)** | Centralized `ResourceBudget`, `coverage_complete`, XXE-blocked XML | **Implemented:** Lexer bounded by `MAX_LEXER_CHARS = 512_000`; zip bundles bounded by `max_entries=256`, `max_entry_bytes=8 MiB`, `max_total_bytes=32 MiB`, `max_compression_ratio=100.0` |
+| T12 | **Concurrent repository modifications** | Pre/post state verification in `evidence create --run-checks` | **Implemented:** Unchanged; stale test report detection also compares pre/post `mtime_ns` and SHA-256 of `report_path` |
+| T13 | **Environment variable leakage & credential exposure** | Env allowlist + `*TOKEN*`/`*SECRET*` strip, test output redaction, no-echo `SP001`–`SP003` | **Implemented:** `execsec.redact_secrets` strips secret env literals, PEM blocks, and token patterns across captured execution outputs, MCP error responses, and `cli._fail()` error diagnostics (`--debug`) |
+| T14 | **Evidence replay & substitution** | Schema 2 state binding (`repository.identity`, `tree`, `submodules`, `policy_digest`, `challenge_nonce`) | **Implemented:** Preserved in [evidence.py](../ctxproof/evidence.py) and portable offline verification bundles ([archives.py](../ctxproof/archives.py)) |
+| T15 | **Policy tampering & inheritance weakening** | External `--policy` outside repo root, config/baseline ceiling | **Implemented:** `extends` inheritance (`_MAX_INHERITANCE_DEPTH = 4`, cycle detection) with `_merge_policies` rejecting weakening conflicts; detached Ed25519 policy signatures (`require_policy_signature`) |
+| T16 | **Compromised verification environments** | Signed evidence + `execution_metadata` & `sandbox_backends` provenance | **Implemented:** Schema 2 `analyzers` records `syntax_aware` and `optional_parsers.tree_sitter` status alongside platform and sandbox provenance |
+| T17 | **Malicious `.zip` bundles & untrusted trust-store injection** | Not applicable in v2.1.0 (no bundle format) | **Implemented:** [archives.py](../ctxproof/archives.py) (`ctxproof-bundle-v1`) blocks zip-slip paths, symlinks (`stat.S_IFLNK`), duplicate entries, spoofed uncompressed headers (streaming byte counter), and compression ratio bombs; `verify_verification_bundle` **never** auto-loads a trust store from inside an untrusted archive |
+| T18 | **Duplicate, conflicting, or fabricated test reports** | Basic count checks, empty suite, stale report, exit-0 vs failed report | **Implemented:** [test_evidence.py](../ctxproof/test_evidence.py) flags `duplicate_cases`, `conflicting_cases` (same test name with divergent outcomes), `attribute_mismatch` (declared suite/plan totals vs recorded cases), and arithmetic `count_mismatch` |
 
 ---
 
 ## 5. What CTXPROOF Can and Cannot Protect Against
 
 ### Can Protect Against (Within Scope)
-- Accidental secrets, unsafe APIs, disabled TLS, syntax errors, conflict markers, and stale docs slipping silently into reviewed diffs.
-- Trivial agent false-completion claims (`file_exists`, missing symbols, unchanged files, untouched docs, failing active rules).
-- Empty or failing test suites pretending to succeed when structured test evidence is verified.
-- Accidental corruption or uncoordinated edits to evidence manifests (`sha256` integrity) and forgery without a trusted signing key (when cryptographic signatures + trust policy are enforced).
-- Evidence reuse after code, contract, or policy edits (`stale` / `mismatch`).
-- Terminal escape injection, Markdown/HTML/JUnit XSS/XML injection, DTD/XXE XML bombs, symlink escapes, and git option injection.
+- Accidental secrets (`SP001`–`SP003`), dangerous calls (`SEC001`), disabled TLS (`SEC002`), silent broad/bare except handlers and unreachable code (`AST003`–`AST004`), syntax errors (`AST001`), mutable defaults (`AST002`), skipped or vacuous tests (`TST003`–`TST004`), conflict markers (`QLT001`), and doc/dependency drift (`DOC001`–`DOC005`, `DEP001`–`DEP002`) in reviewed diffs.
+- Comment/string false positives in lexed languages (`lang_parsers.py`) and intraprocedural unvalidated input-to-sink patterns in Python (`astpy.python_dataflow_hits`).
+- Trivial agent false-completion claims (`file_exists`, `symbol_defined`, `scope_respected`, `api_compatible`, `no_findings`) and ambiguous verification states (`VERIFICATION_STATES`).
+- Empty, stale, duplicate-case, conflicting-case, or arithmetically inconsistent structured test reports (`JUnit XML`, `TAP`, `unittest`, `pytest`).
+- Zip-slip path traversal, embedded symlink members, duplicate member names, spoofed-header zip-bombs, and embedded trust-store injection inside offline `ctxproof-bundle-v1` archives.
+- Repository config or child-policy (`extends`) attempts to weaken mandatory operator `--policy` constraints, plus tampering with signed policies or manifests when Ed25519 verification is enforced against an explicit external trust store.
+- Terminal escape injection, Markdown/HTML/JUnit XSS/XML injection, DTD/XXE XML bombs, symlink/junction escapes, and git option injection.
 
 ### Cannot Protect Against (Out of Scope / Inherent Limits)
-- Compromise of the host OS kernel, Python interpreter, or `git` executable itself.
-- Business-logic flaws, semantic vulnerabilities outside rule patterns/Python AST, obfuscated secrets, or adversarial test suites written intentionally to lie while returning valid test counts.
-- Execution side effects when `--run-checks` is invoked *without* an isolated OS sandbox backend (for example direct execution on a host lacking `bubblewrap`/sandbox isolation).
-- Private key theft outside CTXPROOF: if an attacker compromises a maintainer signing key before revocation, signatures created with that key verify until revoked in trust policies.
-- Complete multi-language semantic or taint/data-flow proof (non-Python languages are strictly `line-pattern` text analyzers).
+- Compromise of the host OS kernel, Python interpreter, `git` binary, or external sandbox runtime (`bwrap`, `firejail`, `podman`, `sandbox-exec`).
+- Whole-program interprocedural taint/dataflow, dynamic metaprogramming (`getattr`/reflection/eval strings), macro expansion (`C`/`Rust`), or full compiler type-checking; [lang_parsers.py](../ctxproof/lang_parsers.py) is lexical/syntactic outside Python AST and explicitly records per-language limitations.
+- Adversarial test suites intentionally written to perform no real behavioral test while returning consistent passing exit codes and valid structured counts.
+- Side effects from `--run-checks` commands when executed *without* an isolated OS sandbox backend (for example `restricted-direct` or `windows-job-object` `resource-bounded` processes on hosts lacking kernel namespace isolation).
+- Private key compromise outside CTXPROOF prior to revocation in operator trust stores, or weak/permissive policies authored by the operator.
+- Local concurrent writers racing directory trees during read-only scans outside `O_NOFOLLOW`/inode checks and `evidence create --run-checks` pre/post state verification.
 
 ---
 
 ## 6. Explicit Non-Claims
 
-- Unsigned SHA-256 evidence manifests **never** prove authenticity or authorship.
-- A valid cryptographic signature verifies signer integrity over the recorded bytes; it does **not** make `failed` or `unverified` claims true.
-- `shell=False` and environment allowlisting are **restricted execution**, not an isolation sandbox.
-- Coverage truncation or unavailable analyzers reduce coverage visibility rather than converting unknown areas into `PASS`.
+- Unsigned SHA-256 evidence manifests and unsigned `ctxproof-bundle-v1` checksums verify byte integrity only; they **never** prove signer authenticity or authorship.
+- A valid Ed25519 signature verifies signer integrity over the recorded bytes; it does **not** make `failed`, `INCONCLUSIVE`, or `UNVERIFIABLE` claims true, nor does it bypass staleness or replay checks.
+- `shell=False` and environment allowlisting are **restricted execution**, not an OS isolation sandbox.
+- A clean static scan or `VERIFIED` contract verdict is deterministic evidence over checked rules and claims—not a formal proof of runtime security or defect freedom.
+- Resource truncation (`coverage_complete: false`) or missing optional analyzers (`cryptography`, `tree_sitter`, OS sandbox backends) fail closed or reduce visibility rather than converting unknown areas into `PASS` or `VERIFIED`.

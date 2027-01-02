@@ -5,6 +5,97 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] - 2027-01-02
+
+Multi-language syntax-aware analysis, expanded Python AST quality/flow rules,
+7-state verification reporting, verifiable offline `.zip` evidence bundles,
+inheritable and signable operator policies, cross-platform execution bounds, and
+broadened CI/agent documentation — preserving zero mandatory runtime dependencies
+(`dependencies = []`), offline defaults, and MIT licensing.
+
+### Added
+
+- **Lexical syntax-aware analyzers (`ctxproof/lang_parsers.py`, `ctxproof/analyzers.py`):**
+  Added zero-dependency deterministic tokenizers (`ctxproof-lexer-v1`) covering 15
+  non-Python languages (`javascript`, `typescript`, `go`, `rust`, `java`, `c`,
+  `cpp`, `csharp`, `ruby`, `php`, `bash`, `powershell`, `lua`, `luau`, `sql`)
+  alongside Python stdlib AST (`16` syntax/AST-analyzed languages total). Extracts
+  declarations, signatures, imports, empty catch handlers, and weak assertions from
+  code tokens without matching comments or string literals. Added `.luau` and
+  `.sql` support in `ctxproof/paths.py` and `ctxproof/languages.py`, plus optional
+  `ctxproof[parsers]` (`tree-sitter>=0.22`) runtime detection (`tree_sitter_available`).
+- **Three new deterministic rules (`25` rules total, up from `22`):**
+  - `AST003` (`warning`, `syntax`): silent bare `except:` or broad
+    `except Exception:`/`except BaseException:` pass-only handlers in Python AST,
+    and empty JS/TS/Java/C#/C++/PHP `catch {}` blocks.
+  - `AST004` (`warning`, `syntax`): unreachable Python statements placed directly
+    after `return`, `raise`, `break`, or `continue` in the same block.
+  - `TST004` (`warning`, `tests`): tautological constant/self-comparison test
+    assertions (`assert True`, `assert x == x`, `assertTrue(True)`, `assertEqual(a, a)`,
+    `expect(true).toBe(true)`) and empty `pass`-only `test_*` functions.
+- **Extended Python AST analysis (`ctxproof/astpy.py`):** Added intraprocedural
+  taint-flow signal helper (`python_dataflow_hits`) and structural diffing helper
+  (`diff_python_structures`).
+- **7-state verification model & fabrication detection (`ctxproof/agent.py`, `ctxproof/test_evidence.py`, `schemas/evidence-v2.schema.json`):**
+  Added normalized `VERIFICATION_STATES` (`VERIFIED`, `PARTIALLY_VERIFIED`, `FAILED`,
+  `INCONCLUSIVE`, `UNVERIFIABLE`, `POLICY_VIOLATION`, `NOT_APPLICABLE`) and
+  per-claim `state`, `evidence_source`, `confidence_limitations`, and `remediation`
+  while preserving top-level `verdict` and claim `status` compatibility.
+  Extended `test_evidence.py` to detect duplicate cases, conflicting outcomes for
+  the same case name, and attribute/count mismatches in JUnit XML and TAP reports.
+- **Safe archives & offline verification bundles (`ctxproof/archives.py`, `ctxproof/evidence.py`):**
+  Added `ctxproof-bundle-v1` deterministic `.zip` bundle creation and offline
+  verification (`export_evidence_bundle`, `verify_bundle`, `ctxproof evidence bundle`,
+  `ctxproof evidence verify-bundle`) with zip-slip path traversal rejection, embedded
+  symlink entry rejection, duplicate entry rejection, header/stream decompression
+  size caps, and compression-ratio zip-bomb limits.
+- **Policy inheritance, dependency controls & signed policies (`ctxproof/policy.py`, `ctxproof/signing.py`, `examples/policies/`):**
+  Added external policy inheritance (`extends` with cycle/depth guards and
+  non-weakening conflict detection), `blocked_packages`, `allowed_package_sources`,
+  `max_risk_score`, `required_claims`, `require_policy_signature`,
+  `block_config_weakening`, detached Ed25519 policy signatures (`POLICY_SIGNATURE_DOMAIN`,
+  `ctxproof policy sign`), and six domain policy templates under `examples/policies/`.
+- **Cross-platform execution isolation, CLI DX, CI & MCP tools (`ctxproof/execsec.py`, `ctxproof/render.py`, `ctxproof/mcp.py`, `ctxproof/cli.py`):**
+  Added cross-platform resource limits/sandbox probes (Windows Job Objects, POSIX
+  `rlimit`, rootless `podman` & macOS `sandbox-exec` probes, `doctor --sandbox`), `--annotations github`
+  workflow annotations, `--debug` and `--non-interactive` CLI options, and three
+  new read-only MCP tools (`ctxproof_verify_contract`, `ctxproof_sandbox_status`,
+  `ctxproof_policy_status` — `9` read-only MCP tools total).
+- **Documentation, integrations & PyPI packaging (`README.md`, `pyproject.toml`, `docs/`):**
+  Fixed PyPI README visual rendering with absolute GitHub raw URLs, added
+  `parsers` and `all` optional dependency groups, updated `docs/MIGRATION.md`, and
+  added `docs/AGENT_INTEGRATIONS.md`, `docs/COMPARISON.md`, `docs/VSCODE_ROADMAP.md`,
+  `docs/site/index.html`, and `examples/ci/` templates.
+
+### Security & Fixed
+
+- **Strict canonical JSON (`ctxproof/signing.py`, `ctxproof/evidence.py`):** Enabled
+  `allow_nan=False` in `canonical_json_bytes` and `_canonical_json` so non-finite
+  floats (`NaN`, `Infinity`, `-Infinity`) fail closed with `SigningError` /
+  `ValueError` rather than producing invalid canonical digests or signatures.
+- **Full SPKI key fingerprints (`ctxproof/signing.py`):** Added `compute_key_fingerprint`
+  returning full `sha256:<64-hex>` SPKI DER digests alongside 16-hex `key_id`.
+- **Comment-immune non-Python `SEC001`/`SEC002` checks (`ctxproof/rules/security_extra.py`):**
+  Routed non-Python files supported by `lang_parsers` through comment-masked line
+  views (`strip_comments`), eliminating false positives inside block comments and
+  string literals across JavaScript, TypeScript, Go, Rust, Luau, and sibling languages.
+- **Manifest claim/verdict consistency (`ctxproof/evidence.py`):** `_validate_v2_blocks`
+  now rejects duplicate claim IDs and contradictory manifests where `verdict` is
+  `"verified"` while a required claim status is not `"verified"`.
+- **CLI/MCP secret redaction:** Hardened error formatting paths to scrub known
+  environment secret literals and credential patterns before emission.
+
+### Compatibility
+
+- Existing v2.0/v2.1 CLI subcommands, `.ctxproof.toml` schema 1/2, `.ctxproof-contract.toml`
+  schema 1/2, report JSON schema 2, evidence schema 1/2, and exit codes `0`/`1`/`2`
+  remain compatible.
+- Behavior updates to note when upgrading from v2.1.0 (detailed in [docs/MIGRATION.md](docs/MIGRATION.md)):
+  `extract_symbols_for_path` now returns `capability_level = "syntax-aware"` for
+  languages covered by `lang_parsers.py`; new `warning` rules `AST003`, `AST004`,
+  and `TST004` run by default (`--profile strict` fails on warnings); and canonical
+  JSON helpers reject non-finite floats (`NaN`/`Infinity`).
+
 ## [2.1.0] - 2027-01-02
 
 Security, trust, reliability, and global open-source readiness release. Preserves
@@ -238,6 +329,8 @@ First stable release.
 - `unittest` test suite (113 tests) with real temporary git repositories, plus a GitHub Actions CI workflow covering Linux, Windows, and macOS.
 - Documentation: README, engineering report, changelog, contributing guide, security policy, and generated banner, architecture, and terminal demo images.
 
-[Unreleased]: https://github.com/kmm405sa-cyber/ctxproof/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/kmm405sa-cyber/ctxproof/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/kmm405sa-cyber/ctxproof/compare/v2.1.0...v2.2.0
+[2.1.0]: https://github.com/kmm405sa-cyber/ctxproof/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/kmm405sa-cyber/ctxproof/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/kmm405sa-cyber/ctxproof/releases/tag/v1.0.0

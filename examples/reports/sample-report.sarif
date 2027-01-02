@@ -1,0 +1,606 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "ctxproof",
+          "version": "2.2.0",
+          "semanticVersion": "2.2.0",
+          "informationUri": "https://github.com/kmm405sa-cyber/ctxproof",
+          "rules": [
+            {
+              "id": "AST001",
+              "shortDescription": {
+                "text": "Python syntax error"
+              },
+              "fullDescription": {
+                "text": "Parses changed Python files with the standard-library AST and reports syntax errors on added lines."
+              },
+              "help": {
+                "text": "Parses changed Python files with the standard-library AST and reports syntax errors on added lines.\n\nFix: Fix the syntax error so the module can be imported and tested.",
+                "markdown": "**Python syntax error**\n\nParses changed Python files with the standard-library AST and reports syntax errors on added lines.\n\n**Fix:** Fix the syntax error so the module can be imported and tested."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "category": "syntax",
+                "severity": "error",
+                "confidence": "high"
+              }
+            },
+            {
+              "id": "AST002",
+              "shortDescription": {
+                "text": "Mutable default argument"
+              },
+              "fullDescription": {
+                "text": "Detects Python function defaults that are mutable literals (list, dict, set, or comprehension)."
+              },
+              "help": {
+                "text": "Detects Python function defaults that are mutable literals (list, dict, set, or comprehension).\n\nFix: Use None as the default and create the mutable value inside the function body.",
+                "markdown": "**Mutable default argument**\n\nDetects Python function defaults that are mutable literals (list, dict, set, or comprehension).\n\n**Fix:** Use None as the default and create the mutable value inside the function body."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "category": "syntax",
+                "severity": "warning",
+                "confidence": "high"
+              }
+            },
+            {
+              "id": "AST003",
+              "shortDescription": {
+                "text": "Silent broad or bare exception handler"
+              },
+              "fullDescription": {
+                "text": "Detects bare except: or except Exception: blocks with pass-only bodies and empty JS/TS/Java/C# catch blocks."
+              },
+              "help": {
+                "text": "Detects bare except: or except Exception: blocks with pass-only bodies and empty JS/TS/Java/C# catch blocks.\n\nFix: Catch specific exceptions and handle, log, or re-raise instead of silently swallowing errors.",
+                "markdown": "**Silent broad or bare exception handler**\n\nDetects bare except: or except Exception: blocks with pass-only bodies and empty JS/TS/Java/C# catch blocks.\n\n**Fix:** Catch specific exceptions and handle, log, or re-raise instead of silently swallowing errors."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "category": "syntax",
+                "severity": "warning",
+                "confidence": "high"
+              }
+            },
+            {
+              "id": "AST004",
+              "shortDescription": {
+                "text": "Unreachable statement after control-flow exit"
+              },
+              "fullDescription": {
+                "text": "Detects statements placed directly after return, raise, break, or continue in the same Python block."
+              },
+              "help": {
+                "text": "Detects statements placed directly after return, raise, break, or continue in the same Python block.\n\nFix: Remove dead code or fix control flow so every statement is intentionally reachable.",
+                "markdown": "**Unreachable statement after control-flow exit**\n\nDetects statements placed directly after return, raise, break, or continue in the same Python block.\n\n**Fix:** Remove dead code or fix control flow so every statement is intentionally reachable."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "category": "syntax",
+                "severity": "warning",
+                "confidence": "high"
+              }
+            },
+            {
+              "id": "DEP001",
+              "shortDescription": {
+                "text": "Lockfile changed without manifest"
+              },
+              "fullDescription": {
+                "text": "Flags lockfile edits that are not accompanied by a change to the package manifest."
+              },
+              "help": {
+                "text": "Flags lockfile edits that are not accompanied by a change to the package manifest.\n\nFix: Verify lockfile changes are intentional and match the manifest.",
+                "markdown": "**Lockfile changed without manifest**\n\nFlags lockfile edits that are not accompanied by a change to the package manifest.\n\n**Fix:** Verify lockfile changes are intentional and match the manifest."
+              },
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "properties": {
+                "category": "dependencies",
+                "severity": "info",
+                "confidence": "medium"
+              }
+            },
+            {
+              "id": "DEP002",
+              "shortDescription": {
+                "text": "Unpinned or direct-URL dependency added"
+              },
+              "fullDescription": {
+                "text": "Flags direct non-HTTPS URLs, unpinned wildcard specifiers, or insecure index URLs added to manifests (signal only, not CVE data)."
+              },
+              "help": {
+                "text": "Flags direct non-HTTPS URLs, unpinned wildcard specifiers, or insecure index URLs added to manifests (signal only, not CVE data).\n\nFix: Pin dependency versions cleanly and fetch packages over verified TLS registries.",
+                "markdown": "**Unpinned or direct-URL dependency added**\n\nFlags direct non-HTTPS URLs, unpinned wildcard specifiers, or insecure index URLs added to manifests (signal only, not CVE data).\n\n**Fix:** Pin dependency versions cleanly and fetch packages over verified TLS registries."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "category": "dependencies",
+                "severity": "warning",
+                "confidence": "medium"
+              }
+            },
+            {
+              "id": "DOC001",
+              "shortDescription": {
+                "text": "Broken relative Markdown link"
+              },
+              "fullDescription": {
+                "text": "Checks that relative links and images in changed Markdown files resolve to existing repository paths."
+              },
+              "help": {
+                "text": "Checks that relative links and images in changed Markdown files resolve to existing repository paths.\n\nFix: Fix the link target or add the missing file.",
+                "markdown": "**Broken relative Markdown link**\n\nChecks that relative links and images in changed Markdown files resolve to existing repository paths.\n\n**Fix:** Fix the link target or add the missing file."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "category": "documentation",
+                "severity": "error",
+                "confidence": "high"
+              }
+            },
+            {
+              "id": "DOC002",
+              "shortDescription": {
+                "text": "Docs reference removed symbol"
+              },
+              "fullDescription": {
+                "text": "Flags documentation that still mentions a symbol removed by the change."
+              },
+              "help": {
+                "text": "Flags documentation that still mentions a symbol removed by the change.\n\nFix: Update the documentation to match the new public interface.",
+                "markdown": "**Docs reference removed symbol**\n\nFlags documentation that still mentions a symbol removed by the change.\n\n**Fix:** Update the documentation to match the new public interface."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "category": "documentation",
+                "severity": "warning",
+                "confidence": "medium"
+              }
+            },
+            {
+              "id": "DOC003",
+              "shortDescription": {
+                "text": "Code changed without documentation update"
+              },
+              "fullDescription": {
+                "text": "Reminds authors to update docs when source files change."
+              },
+              "help": {
+                "text": "Reminds authors to update docs when source files change.\n\nFix: Update the README or docs when behavior or interfaces change.",
+                "markdown": "**Code changed without documentation update**\n\nReminds authors to update docs when source files change.\n\n**Fix:** Update the README or docs when behavior or interfaces change."
+              },
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "properties": {
+                "category": "documentation",
+                "severity": "info",
+                "confidence": "low"
+              }
+            },
+            {
+              "id": "DOC004",
+              "shortDescription": {
+                "text": "Removed CLI flag still in docs"
+              },
+              "fullDescription": {
+                "text": "Flags a removed command-line flag that documentation still advertises."
+              },
+              "help": {
+                "text": "Flags a removed command-line flag that documentation still advertises.\n\nFix: Remove or update the documented flag.",
+                "markdown": "**Removed CLI flag still in docs**\n\nFlags a removed command-line flag that documentation still advertises.\n\n**Fix:** Remove or update the documented flag."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "category": "documentation",
+                "severity": "warning",
+                "confidence": "medium"
+              }
+            },
+            {
+              "id": "DOC005",
+              "shortDescription": {
+                "text": "Deleted file still linked from docs"
+              },
+              "fullDescription": {
+                "text": "Finds Markdown links that still point at a file deleted or moved by the change."
+              },
+              "help": {
+                "text": "Finds Markdown links that still point at a file deleted or moved by the change.\n\nFix: Update or remove the link to the removed path.",
+                "markdown": "**Deleted file still linked from docs**\n\nFinds Markdown links that still point at a file deleted or moved by the change.\n\n**Fix:** Update or remove the link to the removed path."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "category": "documentation",
+                "severity": "warning",
+                "confidence": "high"
+              }
+            },
+            {
+              "id": "QLT001",
+              "shortDescription": {
+                "text": "Merge conflict marker added"
+              },
+              "fullDescription": {
+                "text": "Detects unresolved merge conflict markers in added lines."
+              },
+              "help": {
+                "text": "Detects unresolved merge conflict markers in added lines.\n\nFix: Resolve the conflict and remove the marker before committing.",
+                "markdown": "**Merge conflict marker added**\n\nDetects unresolved merge conflict markers in added lines.\n\n**Fix:** Resolve the conflict and remove the marker before committing."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "category": "hygiene",
+                "severity": "error",
+                "confidence": "high"
+              }
+            },
+            {
+              "id": "QLT002",
+              "shortDescription": {
+                "text": "Placeholder or TODO marker added"
+              },
+              "fullDescription": {
+                "text": "Detects TODO/FIXME/HACK/XXX markers and unimplemented stubs in added code."
+              },
+              "help": {
+                "text": "Detects TODO/FIXME/HACK/XXX markers and unimplemented stubs in added code.\n\nFix: Resolve the marker before merge or track it in an issue.",
+                "markdown": "**Placeholder or TODO marker added**\n\nDetects TODO/FIXME/HACK/XXX markers and unimplemented stubs in added code.\n\n**Fix:** Resolve the marker before merge or track it in an issue."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "category": "hygiene",
+                "severity": "warning",
+                "confidence": "high"
+              }
+            },
+            {
+              "id": "QLT003",
+              "shortDescription": {
+                "text": "Debug statement added"
+              },
+              "fullDescription": {
+                "text": "Detects debugger calls and breakpoints left in added code."
+              },
+              "help": {
+                "text": "Detects debugger calls and breakpoints left in added code.\n\nFix: Remove the debugger statement before merging.",
+                "markdown": "**Debug statement added**\n\nDetects debugger calls and breakpoints left in added code.\n\n**Fix:** Remove the debugger statement before merging."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "category": "hygiene",
+                "severity": "warning",
+                "confidence": "high"
+              }
+            },
+            {
+              "id": "REPO001",
+              "shortDescription": {
+                "text": "README missing"
+              },
+              "fullDescription": {
+                "text": "Checks that the repository root has a README documenting the project."
+              },
+              "help": {
+                "text": "Checks that the repository root has a README documenting the project.\n\nFix: Add a root README.md explaining what the repository does and how to run it.",
+                "markdown": "**README missing**\n\nChecks that the repository root has a README documenting the project.\n\n**Fix:** Add a root README.md explaining what the repository does and how to run it."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "category": "repository",
+                "severity": "warning",
+                "confidence": "high"
+              }
+            },
+            {
+              "id": "RSK001",
+              "shortDescription": {
+                "text": "Large change"
+              },
+              "fullDescription": {
+                "text": "Flags changes exceeding the configured file or changed-line review budget."
+              },
+              "help": {
+                "text": "Flags changes exceeding the configured file or changed-line review budget.\n\nFix: Split the change into smaller, reviewable units.",
+                "markdown": "**Large change**\n\nFlags changes exceeding the configured file or changed-line review budget.\n\n**Fix:** Split the change into smaller, reviewable units."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "category": "risk",
+                "severity": "warning",
+                "confidence": "medium"
+              }
+            },
+            {
+              "id": "SEC001",
+              "shortDescription": {
+                "text": "Dangerous dynamic execution or unsafe deserialization added"
+              },
+              "fullDescription": {
+                "text": "Detects added code that evaluates dynamic input or deserializes untrusted data with inherently unsafe APIs."
+              },
+              "help": {
+                "text": "Detects added code that evaluates dynamic input or deserializes untrusted data with inherently unsafe APIs.\n\nFix: Replace dynamic evaluation with explicit parsing and use safe deserialization formats (for example JSON or yaml.safe_load).",
+                "markdown": "**Dangerous dynamic execution or unsafe deserialization added**\n\nDetects added code that evaluates dynamic input or deserializes untrusted data with inherently unsafe APIs.\n\n**Fix:** Replace dynamic evaluation with explicit parsing and use safe deserialization formats (for example JSON or yaml.safe_load)."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "category": "security",
+                "severity": "error",
+                "confidence": "high"
+              }
+            },
+            {
+              "id": "SEC002",
+              "shortDescription": {
+                "text": "TLS certificate verification disabled"
+              },
+              "fullDescription": {
+                "text": "Detects added code or configuration that disables TLS certificate verification."
+              },
+              "help": {
+                "text": "Detects added code or configuration that disables TLS certificate verification.\n\nFix: Keep certificate verification enabled and configure a trusted CA bundle instead.",
+                "markdown": "**TLS certificate verification disabled**\n\nDetects added code or configuration that disables TLS certificate verification.\n\n**Fix:** Keep certificate verification enabled and configure a trusted CA bundle instead."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "category": "security",
+                "severity": "error",
+                "confidence": "high"
+              }
+            },
+            {
+              "id": "SP001",
+              "shortDescription": {
+                "text": "Hardcoded secret in added line"
+              },
+              "fullDescription": {
+                "text": "Detects credential formats and secret-like assignments in added lines without echoing the value."
+              },
+              "help": {
+                "text": "Detects credential formats and secret-like assignments in added lines without echoing the value.\n\nFix: Remove the credential from the change and load it from the environment or a secret manager.",
+                "markdown": "**Hardcoded secret in added line**\n\nDetects credential formats and secret-like assignments in added lines without echoing the value.\n\n**Fix:** Remove the credential from the change and load it from the environment or a secret manager."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "category": "security",
+                "severity": "error",
+                "confidence": "high"
+              }
+            },
+            {
+              "id": "SP002",
+              "shortDescription": {
+                "text": "Sensitive file changed"
+              },
+              "fullDescription": {
+                "text": "Flags changes to files that usually hold credentials (.env, private keys, credential stores)."
+              },
+              "help": {
+                "text": "Flags changes to files that usually hold credentials (.env, private keys, credential stores).\n\nFix: Remove the sensitive file from the change and keep secrets outside the repository.",
+                "markdown": "**Sensitive file changed**\n\nFlags changes to files that usually hold credentials (.env, private keys, credential stores).\n\n**Fix:** Remove the sensitive file from the change and keep secrets outside the repository."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "category": "security",
+                "severity": "error",
+                "confidence": "high"
+              }
+            },
+            {
+              "id": "SP003",
+              "shortDescription": {
+                "text": "High-entropy secret-like value"
+              },
+              "fullDescription": {
+                "text": "Warns when a long, high-entropy literal is assigned to a secret-like name."
+              },
+              "help": {
+                "text": "Warns when a long, high-entropy literal is assigned to a secret-like name.\n\nFix: Confirm the value is not a credential; if it is, load it from the environment.",
+                "markdown": "**High-entropy secret-like value**\n\nWarns when a long, high-entropy literal is assigned to a secret-like name.\n\n**Fix:** Confirm the value is not a credential; if it is, load it from the environment."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "category": "security",
+                "severity": "warning",
+                "confidence": "medium"
+              }
+            },
+            {
+              "id": "TST001",
+              "shortDescription": {
+                "text": "Source changed without matching test"
+              },
+              "fullDescription": {
+                "text": "Warns when a changed source module has no corresponding test file in the repository."
+              },
+              "help": {
+                "text": "Warns when a changed source module has no corresponding test file in the repository.\n\nFix: Add a test file that follows the naming convention for this language.",
+                "markdown": "**Source changed without matching test**\n\nWarns when a changed source module has no corresponding test file in the repository.\n\n**Fix:** Add a test file that follows the naming convention for this language."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "category": "tests",
+                "severity": "warning",
+                "confidence": "medium"
+              }
+            },
+            {
+              "id": "TST002",
+              "shortDescription": {
+                "text": "Test file deleted"
+              },
+              "fullDescription": {
+                "text": "Flags deleted test files (or test files renamed to non-test paths) so dropped coverage is deliberate."
+              },
+              "help": {
+                "text": "Flags deleted test files (or test files renamed to non-test paths) so dropped coverage is deliberate.\n\nFix: Replace the deleted coverage or document why the tests are no longer needed.",
+                "markdown": "**Test file deleted**\n\nFlags deleted test files (or test files renamed to non-test paths) so dropped coverage is deliberate.\n\n**Fix:** Replace the deleted coverage or document why the tests are no longer needed."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "category": "tests",
+                "severity": "warning",
+                "confidence": "high"
+              }
+            },
+            {
+              "id": "TST003",
+              "shortDescription": {
+                "text": "Test skipped or disabled"
+              },
+              "fullDescription": {
+                "text": "Detects added skip markers that silently disable tests (decorators, skip calls, or skip attributes)."
+              },
+              "help": {
+                "text": "Detects added skip markers that silently disable tests (decorators, skip calls, or skip attributes).\n\nFix: Remove the skip or link the test to a tracked issue with an explicit reason.",
+                "markdown": "**Test skipped or disabled**\n\nDetects added skip markers that silently disable tests (decorators, skip calls, or skip attributes).\n\n**Fix:** Remove the skip or link the test to a tracked issue with an explicit reason."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "category": "tests",
+                "severity": "warning",
+                "confidence": "high"
+              }
+            },
+            {
+              "id": "TST004",
+              "shortDescription": {
+                "text": "Tautological or vacuous test assertion"
+              },
+              "fullDescription": {
+                "text": "Detects constant tautological assertions (e.g. assert True, assert x == x, expect(true).toBe(true)) or empty pass-only test functions."
+              },
+              "help": {
+                "text": "Detects constant tautological assertions (e.g. assert True, assert x == x, expect(true).toBe(true)) or empty pass-only test functions.\n\nFix: Replace vacuous assertions with behavioral assertions checking real outputs or exceptions.",
+                "markdown": "**Tautological or vacuous test assertion**\n\nDetects constant tautological assertions (e.g. assert True, assert x == x, expect(true).toBe(true)) or empty pass-only test functions.\n\n**Fix:** Replace vacuous assertions with behavioral assertions checking real outputs or exceptions."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "category": "tests",
+                "severity": "warning",
+                "confidence": "high"
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "AST003",
+          "ruleIndex": 2,
+          "level": "warning",
+          "message": {
+            "text": "broad 'except Exception:' silently discards errors without handling"
+          },
+          "partialFingerprints": {
+            "ctxproof/v1": "50003902f37c6d8c"
+          },
+          "properties": {
+            "severity": "warning",
+            "category": "syntax",
+            "confidence": "high",
+            "fix": "Catch specific exceptions and handle, log, or re-raise instead of silently swallowing errors.",
+            "fingerprint": "50003902f37c6d8c"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/orders.py"
+                },
+                "region": {
+                  "startLine": 4
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "DOC003",
+          "ruleIndex": 8,
+          "level": "note",
+          "message": {
+            "text": "1 source file(s) changed without a documentation update (src/orders.py)"
+          },
+          "partialFingerprints": {
+            "ctxproof/v1": "258e772d1ca0b2ff"
+          },
+          "properties": {
+            "severity": "info",
+            "category": "documentation",
+            "confidence": "low",
+            "fix": "Update the README or docs when behavior or interfaces change.",
+            "fingerprint": "258e772d1ca0b2ff"
+          }
+        }
+      ],
+      "properties": {
+        "repository": "ctxproof-sample-f3u6gi9u",
+        "diffMode": "worktree",
+        "diffLabel": "working tree vs HEAD",
+        "score": 94,
+        "grade": "A",
+        "failOn": "error",
+        "result": "pass",
+        "profile": "default",
+        "riskLevel": "moderate",
+        "riskScore": 23,
+        "suppressed": 0
+      }
+    }
+  ]
+}

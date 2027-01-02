@@ -1,0 +1,243 @@
+{
+  "tool": "ctxproof",
+  "version": "2.2.0",
+  "schema": 2,
+  "repository": "ctxproof-sample-f3u6gi9u",
+  "diff": {
+    "mode": "worktree",
+    "label": "working tree vs HEAD"
+  },
+  "summary": {
+    "files": 3,
+    "added": 26,
+    "removed": 1,
+    "errors": 0,
+    "warnings": 1,
+    "infos": 1,
+    "score": 94,
+    "grade": "A",
+    "fail_on": "error",
+    "result": "pass",
+    "profile": "default",
+    "suppressed": 0,
+    "risk_score": 23,
+    "risk_level": "moderate"
+  },
+  "assessment": {
+    "methodology": "ctxproof-risk-v1",
+    "score": 23,
+    "level": "moderate",
+    "highest_dimension": 15,
+    "affected_dimensions": 2,
+    "dimensions": {
+      "security": 0,
+      "correctness": 15,
+      "tests": 0,
+      "documentation": 4,
+      "hygiene": 0,
+      "supply_chain": 0
+    },
+    "drivers": [
+      {
+        "dimension": "correctness",
+        "risk": 15,
+        "findings": 1,
+        "breakdown": {
+          "error": 0,
+          "warning": 1,
+          "info": 0
+        }
+      },
+      {
+        "dimension": "documentation",
+        "risk": 4,
+        "findings": 1,
+        "breakdown": {
+          "error": 0,
+          "warning": 0,
+          "info": 1
+        }
+      }
+    ]
+  },
+  "analysis": {
+    "languages": [
+      {
+        "language": "Python",
+        "level": "ast",
+        "files": 2
+      }
+    ],
+    "unregistered_files": 1,
+    "rules_enabled": [
+      "SP001",
+      "SP002",
+      "SP003",
+      "SEC001",
+      "SEC002",
+      "DOC001",
+      "DOC002",
+      "DOC003",
+      "DOC004",
+      "DOC005",
+      "TST001",
+      "TST002",
+      "TST003",
+      "TST004",
+      "AST001",
+      "AST002",
+      "AST003",
+      "AST004",
+      "QLT001",
+      "QLT002",
+      "QLT003",
+      "RSK001",
+      "DEP001",
+      "DEP002",
+      "REPO001"
+    ],
+    "rules_disabled": [],
+    "rules_failed": [],
+    "expired_suppressions": 0,
+    "coverage": {
+      "coverage_complete": true,
+      "files_processed": 2,
+      "bytes_processed": 142,
+      "limit_events": []
+    },
+    "git_state": {
+      "head": "e327f12c1941f19561b2a75dc1e0a895a0b430b4",
+      "tree": "ba923aa1a86534d0d61a3b8d3289476773437664",
+      "unborn": false,
+      "detached_head": false,
+      "shallow_clone": false,
+      "linked_worktree": false,
+      "submodules": {
+        "count": 0,
+        "content_included": false,
+        "truncated": false,
+        "entries": []
+      }
+    },
+    "path_collisions": [],
+    "sensitive_paths": [],
+    "cache": {
+      "enabled": true,
+      "hits": 0,
+      "misses": 2,
+      "invalidations": 0
+    },
+    "analyzer_capabilities": {
+      "tree_sitter_available": false,
+      "supported_parsers": 16,
+      "parser_levels": {
+        "ast-aware": [
+          "python"
+        ],
+        "syntax-aware": [
+          "bash",
+          "c",
+          "cpp",
+          "csharp",
+          "go",
+          "java",
+          "javascript",
+          "lua",
+          "luau",
+          "php",
+          "powershell",
+          "ruby",
+          "rust",
+          "sql",
+          "typescript"
+        ]
+      },
+      "changed_files": [
+        {
+          "path": ".ctxproof-contract.toml",
+          "detected_language": "unknown",
+          "registered_language": null,
+          "registered_level": null,
+          "capability_level": "unsupported",
+          "parser_backend": "none"
+        },
+        {
+          "path": "src/orders.py",
+          "detected_language": "python",
+          "registered_language": "Python",
+          "registered_level": "ast",
+          "capability_level": "ast-aware",
+          "parser_backend": "python-stdlib-ast"
+        },
+        {
+          "path": "tests/test_orders.py",
+          "detected_language": "python",
+          "registered_language": "Python",
+          "registered_level": "ast",
+          "capability_level": "ast-aware",
+          "parser_backend": "python-stdlib-ast"
+        }
+      ],
+      "changed_by_level": {
+        "ast-aware": 2,
+        "unsupported": 1
+      }
+    },
+    "verification_limitations": [
+      "1 changed file(s) have unregistered extensions and received generic diff checks only (no language parser).",
+      "Non-Python analysis scope uses syntax-aware lexical tokenizers or line patterns without external compilation or typechecking.",
+      "Passive static checks only: scan does not execute repository code, run test suites, invoke external typecheckers, or query remote vulnerability databases."
+    ],
+    "finding_explanations": [
+      {
+        "rule": "AST003",
+        "fingerprint": "50003902f37c6d8c",
+        "severity": "warning",
+        "confidence": "high",
+        "category": "syntax",
+        "evidence_source": "python-stdlib-ast",
+        "remediation": "Catch specific exceptions and handle, log, or re-raise instead of silently swallowing errors.",
+        "file": "src/orders.py",
+        "line": 4
+      },
+      {
+        "rule": "DOC003",
+        "fingerprint": "258e772d1ca0b2ff",
+        "severity": "info",
+        "confidence": "low",
+        "category": "documentation",
+        "evidence_source": "changeset-paths",
+        "remediation": "Update the README or docs when behavior or interfaces change.",
+        "file": null,
+        "line": null
+      }
+    ]
+  },
+  "findings": [
+    {
+      "rule": "AST003",
+      "severity": "warning",
+      "category": "syntax",
+      "title": "Silent broad or bare exception handler",
+      "file": "src/orders.py",
+      "line": 4,
+      "message": "broad 'except Exception:' silently discards errors without handling",
+      "fix": "Catch specific exceptions and handle, log, or re-raise instead of silently swallowing errors.",
+      "confidence": "high",
+      "fingerprint": "50003902f37c6d8c"
+    },
+    {
+      "rule": "DOC003",
+      "severity": "info",
+      "category": "documentation",
+      "title": "Code changed without documentation update",
+      "file": null,
+      "line": null,
+      "message": "1 source file(s) changed without a documentation update (src/orders.py)",
+      "fix": "Update the README or docs when behavior or interfaces change.",
+      "confidence": "low",
+      "fingerprint": "258e772d1ca0b2ff"
+    }
+  ],
+  "suppressed": []
+}

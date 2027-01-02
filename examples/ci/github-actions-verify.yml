@@ -1,0 +1,163 @@
+# GitHub Actions verification workflow for CTXPROOF v2.2.0.
+#
+# Recommended alternative: call the reusable workflow directly from another repo:
+#
+#   jobs:
+#     verify:
+#       uses: kmm405sa-cyber/ctxproof/.github/workflows/ctxproof-reusable.yml@v2.2.0 # pin to commit SHA in production
+#       permissions:
+#         contents: read
+#         security-events: write
+#       with:
+#         fail-on: error
+#         profile: default
+#         annotations: github
+#         upload-sarif: true
+
+name: CTXPROOF Verify
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  security-events: write
+
+concurrency:
+  group: ctxproof-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ctxproof:
+    name: Independent verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CTXPROOF_VERSION: "2.2.0"
+      CTXPROOF_PROFILE: "default"
+      CTXPROOF_FAIL_ON: "error"
+      # Optional: path outside $GITHUB_WORKSPACE (for example mounted on runner or checked out from a trusted ops repo)
+      CTXPROOF_POLICY_FILE: ""
+      # Optional: set to "true" to verify a committed .ctxproof/evidence.json manifest
+      CTXPROOF_VERIFY_EVIDENCE: "false"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Install ctxproof (zero runtime dependencies)
+        id: install
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/ctxproof-reports"
+          python -m venv "${RUNNER_TEMP}/ctxproof-venv"
+          "${RUNNER_TEMP}/ctxproof-venv/bin/python" -m pip install --no-cache-dir --no-deps "ctxproof==${CTXPROOF_VERSION}"
+          echo "CTXPROOF_BIN=${RUNNER_TEMP}/ctxproof-venv/bin/ctxproof" >> "$GITHUB_ENV"
+          "${RUNNER_TEMP}/ctxproof-venv/bin/ctxproof" --version
+
+      - name: Check external trusted policy (if configured)
+        id: policy
+        if: ${{ env.CTXPROOF_POLICY_FILE != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +e
+          "$CTXPROOF_BIN" policy check --policy "$CTXPROOF_POLICY_FILE" --format json > "${RUNNER_TEMP}/ctxproof-reports/policy-check.json"
+          rc=$?
+          set -e
+          echo "exit-code=$rc" >> "$GITHUB_OUTPUT"
+          if [ "$rc" -ne 0 ]; then
+            echo "::error title=ctxproof policy check::Policy check failed with exit code $rc." >&2
+          fi
+          exit "$rc"
+
+      - name: Run ctxproof check with GitHub annotations, JSON, SARIF, and Markdown
+        id: check
+        if: ${{ always() && !cancelled() && steps.install.outcome == 'success' && steps.policy.outputs.exit-code != '2' }}
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_REF: ${{ github.base_ref }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          REPORT_DIR="${RUNNER_TEMP}/ctxproof-reports"
+
+          base_ref=""
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$PR_BASE_REF" ]; then
+            base_ref="origin/$PR_BASE_REF"
+          elif [ "$EVENT_NAME" = "push" ] && [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            if git rev-parse --verify -q "${PUSH_BEFORE}^{commit}" >/dev/null 2>&1; then
+              base_ref="$PUSH_BEFORE"
+            fi
+          fi
+          if [ -z "$base_ref" ] && [ "$EVENT_NAME" != "pull_request" ]; then
+            if git rev-parse --verify -q "HEAD~1^{commit}" >/dev/null 2>&1; then
+              base_ref="HEAD~1"
+            fi
+          fi
+
+          args=(check --color never --profile "$CTXPROOF_PROFILE" --fail-on "$CTXPROOF_FAIL_ON")
+          if [ -n "$base_ref" ]; then args+=(--base "$base_ref"); fi
+          if [ -n "$CTXPROOF_POLICY_FILE" ]; then args+=(--policy "$CTXPROOF_POLICY_FILE"); fi
+
+          set +e
+          "$CTXPROOF_BIN" "${args[@]}" --annotations github --format json --output "$REPORT_DIR/ctxproof.json"
+          rc=$?
+          set -e
+          echo "exit-code=$rc" >> "$GITHUB_OUTPUT"
+
+          if [ "$rc" -ne 2 ]; then
+            "$CTXPROOF_BIN" "${args[@]}" --format sarif --output "$REPORT_DIR/ctxproof.sarif" || true
+            if [ -s "$REPORT_DIR/ctxproof.sarif" ]; then
+              echo "sarif-exists=true" >> "$GITHUB_OUTPUT"
+            fi
+            "$CTXPROOF_BIN" "${args[@]}" --format markdown --output "$REPORT_DIR/ctxproof.md" || true
+          else
+            echo "::error title=ctxproof error::ctxproof exited with code 2 (usage, git, config, baseline, or policy error)." >&2
+          fi
+          exit "$rc"
+
+      - name: Verify evidence manifest (optional)
+        if: ${{ always() && !cancelled() && env.CTXPROOF_VERIFY_EVIDENCE == 'true' && steps.check.outputs.exit-code != '' && steps.check.outputs.exit-code != '2' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(evidence verify .ctxproof/evidence.json --format json)
+          if [ -n "$CTXPROOF_POLICY_FILE" ]; then args+=(--policy "$CTXPROOF_POLICY_FILE"); fi
+          "$CTXPROOF_BIN" "${args[@]}" > "${RUNNER_TEMP}/ctxproof-reports/evidence-verify.json"
+
+      - name: Upload SARIF report to GitHub Code Scanning
+        if: ${{ always() && !cancelled() && steps.check.outputs.sarif-exists == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        uses: github/codeql-action/upload-sarif@ff0a06e83cb2de871e5a09832bc6a81e7276941f # v3.28.18
+        with:
+          sarif_file: ${{ runner.temp }}/ctxproof-reports/ctxproof.sarif
+          category: ctxproof
+
+      - name: Publish job summary
+        if: ${{ always() && !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -s "${RUNNER_TEMP}/ctxproof-reports/ctxproof.md" ]; then
+            cat "${RUNNER_TEMP}/ctxproof-reports/ctxproof.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload verification artifacts
+        if: ${{ always() && !cancelled() }}
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea28fcf653e2d539fd6754475 # v4.3.0
+        with:
+          name: ctxproof-reports
+          path: ${{ runner.temp }}/ctxproof-reports/
+          if-no-files-found: ignore
+          retention-days: 14

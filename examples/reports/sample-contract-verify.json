@@ -1,0 +1,80 @@
+{
+  "tool": "ctxproof",
+  "version": "2.2.0",
+  "schema": 1,
+  "result": {
+    "contract": {
+      "id": "sample-01",
+      "title": "Update calc helper",
+      "sha256": "ff693cc823348a9ea79477cf56285ef04f813089cdaebfb5c7c7fefe072df983"
+    },
+    "verdict": "verified",
+    "verification_state": "VERIFIED",
+    "summary": {
+      "verified": 3,
+      "refuted": 0,
+      "unverified": 0,
+      "total": 3,
+      "required": 3
+    },
+    "claims": [
+      {
+        "id": "C1",
+        "kind": "file_changed",
+        "statement": "orders module changed",
+        "required": true,
+        "status": "verified",
+        "state": "VERIFIED",
+        "reason": "1 changed path(s) match 'src/orders.py'",
+        "evidence_source": "change-set",
+        "confidence_limitations": "Deterministic inspection of repository diff, manifests, or configuration state.",
+        "remediation": "",
+        "evidence": {
+          "kind": "change-set",
+          "path": "src/orders.py",
+          "matched": [
+            "src/orders.py"
+          ]
+        }
+      },
+      {
+        "id": "C2",
+        "kind": "symbol_defined",
+        "statement": "calc symbol defined",
+        "required": true,
+        "status": "verified",
+        "state": "VERIFIED",
+        "reason": "symbol 'calc' is defined at module top level",
+        "evidence_source": "ast",
+        "confidence_limitations": "Verified via Python standard-library AST parsing; dynamic runtime behavior is not executed.",
+        "remediation": "",
+        "evidence": {
+          "kind": "ast",
+          "path": "src/orders.py",
+          "symbol": "calc",
+          "found": true,
+          "line": 1
+        }
+      },
+      {
+        "id": "C3",
+        "kind": "no_findings",
+        "statement": "No error findings",
+        "required": true,
+        "status": "verified",
+        "state": "VERIFIED",
+        "reason": "0 finding(s) at or above 'error'",
+        "evidence_source": "scan",
+        "confidence_limitations": "Deterministic inspection of repository diff, manifests, or configuration state.",
+        "remediation": "",
+        "evidence": {
+          "kind": "scan",
+          "severity": "error",
+          "matching_findings": 0,
+          "rule_ids": [],
+          "fingerprints": []
+        }
+      }
+    ]
+  }
+}

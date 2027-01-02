@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ctxproof"
 dynamic = ["version"]
-description = "The independent verification layer for AI-generated and human code: offline, deterministic, evidence-based change verification."
+description = "The independent, offline verification layer for AI-generated and human code: deterministic diff rules, syntax-aware checks, contracts, trusted policies, and signed evidence manifests."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
@@ -15,20 +15,25 @@ keywords = [
     "agent-verification",
     "ai-agents",
     "ai-code-review",
+    "ast",
     "cli",
     "code-quality",
     "code-review",
     "developer-tools",
     "documentation",
+    "ed25519",
     "evidence",
     "git",
     "mcp",
     "offline",
+    "policy",
     "pre-commit",
     "python",
+    "sarif",
     "secrets-detection",
     "static-analysis",
     "supply-chain",
+    "verification",
     "zero-dependencies",
 ]
 classifiers = [
@@ -42,20 +47,24 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3 :: Only",
-    "Topic :: Software Development :: Quality Assurance",
-    "Topic :: Software Development :: Version Control :: Git",
     "Topic :: Security",
+    "Topic :: Software Development :: Quality Assurance",
+    "Topic :: Software Development :: Testing",
+    "Topic :: Software Development :: Version Control :: Git",
 ]
 dependencies = []
 
 [project.optional-dependencies]
 signing = ["cryptography>=42.0"]
+parsers = ["tree-sitter>=0.22"]
+all = ["cryptography>=42.0", "tree-sitter>=0.22"]
 dev = [
-    "build>=1.2",
-    "coverage>=7.6",
-    "hypothesis>=6.100",
-    "jsonschema>=4.20",
     "pytest>=8.0",
+    "coverage>=7.0",
+    "jsonschema>=4.20",
+    "hypothesis>=6.100",
+    "build>=1.2",
+    "twine>=5.0",
 ]
 
 [project.urls]

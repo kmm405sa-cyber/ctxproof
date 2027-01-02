@@ -1,0 +1,896 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ctxproof v2.2.0 — Independent Verification Layer for Code Changes &amp; AI Agents</title>
+  <meta name="description" content="Offline-first, deterministic verification CLI and read-only MCP server with 25 rules, 16-language syntax-aware lexers, Python AST, task contracts, trusted policies, and signed evidence bundles.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#overview">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#overview">
+        <span class="brand-mark" aria-hidden="true">&gt;_</span>
+        <span>ctxproof</span>
+        <span class="version-pill">v2.2.0</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="#overview">Overview</a>
+        <a href="#quickstart">Quick Start</a>
+        <a href="#architecture">Architecture</a>
+        <a href="#rules-matrix">25 Rules &amp; Languages</a>
+        <a href="#contracts-evidence">Contracts &amp; Bundles</a>
+        <a href="#trusted-policies">Trusted Policies</a>
+        <a href="#mcp">MCP</a>
+        <a href="#security-limitations">Security &amp; Limits</a>
+        <a href="#faq">FAQ</a>
+        <a class="nav-cta" href="https://github.com/kmm405sa-cyber/ctxproof">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <!-- 1. OVERVIEW -->
+    <section id="overview" class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="eyebrow">Offline-First &middot; Zero Mandatory Runtime Deps &middot; MIT License</div>
+          <h1>Your AI agent says the task is complete. <code>ctxproof</code> checks the evidence.</h1>
+          <p class="hero-lead">
+            <code>ctxproof</code> is an offline, deterministic verification CLI and read-only MCP server for
+            human and AI-generated code changes. It inspects diffs against repository context, evaluates
+            declarative task contracts against observable state, enforces external operator policies, and
+            packages state-bound, optionally Ed25519-signed evidence bundles.
+          </p>
+          <div class="pill-row">
+            <span class="pill"><strong>25</strong> deterministic rules</span>
+            <span class="pill"><strong>Python AST</strong> + <strong>16</strong> parser matrix langs</span>
+            <span class="pill"><strong>15</strong> contract claim kinds</span>
+            <span class="pill"><strong>6</strong> report formats</span>
+            <span class="pill"><strong>0</strong> network calls</span>
+          </div>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="#quickstart">Install &amp; Run Locally</a>
+            <a class="btn" href="#rules-matrix">Explore 25 Rules</a>
+            <a class="btn" href="../REPORT.md">Engineering Report</a>
+          </div>
+        </div>
+
+        <div class="terminal" role="region" aria-label="Example ctxproof verification terminal session">
+          <div class="terminal-bar">
+            <div class="terminal-dots" aria-hidden="true">
+              <span class="dot dot-red"></span>
+              <span class="dot dot-amber"></span>
+              <span class="dot dot-green"></span>
+            </div>
+            <span>ctxproof v2.2.0 &mdash; local git repository</span>
+          </div>
+          <div class="terminal-body"><span class="t-dim">$</span> <span class="t-bold">ctxproof check</span>
+<span class="t-cyan">ctxproof</span> <span class="t-dim">v2.2.0 &middot; independent verification</span>
+
+  <span class="t-dim">Repository</span> demo
+  <span class="t-dim">Diff</span>       working tree vs HEAD
+  <span class="t-dim">Changes</span>    2 files, +18 -2
+
+  <span class="t-warn">WARN </span>  <span class="t-dim">AST003</span>  <span class="t-bold">Silent broad or bare exception handler</span>
+    <span class="t-cyan">src/orders.py:14</span>  broad 'except Exception:' silently discards errors
+    <span class="t-dim">fix  Catch specific exceptions and handle, log, or re-raise.</span>
+
+  <span class="t-warn">WARN </span>  <span class="t-dim">TST004</span>  <span class="t-bold">Tautological or vacuous test assertion</span>
+    <span class="t-cyan">tests/test_orders.py:5</span>  assert True is always true
+    <span class="t-dim">fix  Replace vacuous assertions with behavioral assertions.</span>
+
+  <span class="t-dim">────────────────────────────────────────────────────</span>
+  <span class="t-bold">Summary</span>  0 errors &middot; 2 warnings &middot; 0 info
+  <span class="t-bold">Risk</span>     <span class="t-warn">high</span> 38/100 &mdash; correctness (1 warning), tests (1 warning)
+  <span class="t-bold">Score</span>    <span class="t-ok">90/100 (A)</span>   <span class="t-bold">Result</span>  <span class="t-ok">PASS</span> <span class="t-dim">(fail-on: error)</span></div>
+        </div>
+      </div>
+
+      <div class="container grid-4 mt-24">
+        <div class="card">
+          <div class="stat-value">0 deps</div>
+          <div class="stat-label">Core engine uses Python 3.11+ standard library and local <code>git</code> only. Optional <code>ctxproof[signing]</code> adds PyCA <code>cryptography</code>.</div>
+        </div>
+        <div class="card">
+          <div class="stat-value">Read-only</div>
+          <div class="stat-label">Repository files are parsed as data, never imported or executed unless explicitly authorized via <code>--run-checks</code> and policy.</div>
+        </div>
+        <div class="card">
+          <div class="stat-value">State-bound</div>
+          <div class="stat-label">Evidence v2 binds repo identity, <code>HEAD</code>, tree hash, submodules, policy digest, contract digest, and worktree digests.</div>
+        </div>
+        <div class="card">
+          <div class="stat-value">Deterministic</div>
+          <div class="stat-label">Sorted findings, stable 16-hex fingerprints, reproducible digests, and verifiable exit codes (<code>0</code>, <code>1</code>, <code>2</code>).</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. QUICK START -->
+    <section id="quickstart" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-kicker">Quick Start</div>
+          <h2>Install and run in any Git repository</h2>
+          <p class="section-desc">
+            Requires Python 3.11 or newer and a local <code>git</code> binary. No account, no network tokens,
+            and no background services.
+          </p>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h3>1. Install or run from source</h3>
+            <pre><code># Core package (zero mandatory runtime dependencies)
+python -m pip install ctxproof
+
+# Optional: Ed25519 signing and verification support
+python -m pip install 'ctxproof[signing]'
+
+# Or run directly from a local source checkout
+git clone https://github.com/kmm405sa-cyber/ctxproof.git
+cd ctxproof
+python -m ctxproof --version</code></pre>
+          </div>
+
+          <div class="card">
+            <h3>2. Verify local changes and environment</h3>
+            <pre><code># Inspect working-tree changes against HEAD
+ctxproof check
+
+# Check branch diff before merge in Markdown or SARIF
+ctxproof check --base origin/main --format markdown -o ctxproof.md
+ctxproof check --base origin/main --format sarif -o ctxproof.sarif
+
+# Inspect rule catalog, environment, and sandbox backends
+ctxproof rules
+ctxproof doctor --sandbox</code></pre>
+          </div>
+        </div>
+
+        <div class="table-wrap mt-24">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Command</th>
+                <th scope="col">Purpose</th>
+                <th scope="col">Key Flags &amp; Exit Semantics</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="rule-id"><code>ctxproof check</code> <span class="badge badge-neutral">alias: scan</span></td>
+                <td>Scan diff against enabled rules, profiles, baselines, and external policies.</td>
+                <td><code>--staged</code>, <code>--base REF</code>, <code>--range SPEC</code>, <code>--profile</code>, <code>--policy</code>, <code>--format text|json|markdown|sarif|html|junit</code>, <code>--fail-on</code>, <code>--no-cache</code>. Exit: <code>0</code> pass, <code>1</code> threshold/policy fail, <code>2</code> error.</td>
+              </tr>
+              <tr>
+                <td class="rule-id"><code>ctxproof agent verify</code></td>
+                <td>Evaluate declarative TOML task contracts (15 claim kinds) against repository evidence.</td>
+                <td><code>--contract PATH</code>, <code>--run-checks</code>, <code>--require-sandbox</code>, <code>--policy PATH</code>, <code>--format text|json|markdown</code>. Exit: <code>0</code> verified, <code>1</code> failed/unverified, <code>2</code> error.</td>
+              </tr>
+              <tr>
+                <td class="rule-id"><code>ctxproof evidence create</code></td>
+                <td>Write a state-bound schema 2 manifest (default <code>.ctxproof/evidence.json</code>).</td>
+                <td><code>--contract</code>, <code>--run-checks</code>, <code>--nonce VAL</code>, <code>--sign-key PATH</code>, <code>--detached-sig</code>, <code>--include-submodules</code>. Exit: <code>0</code> written, <code>2</code> error/mutation guard.</td>
+              </tr>
+              <tr>
+                <td class="rule-id"><code>ctxproof evidence verify</code></td>
+                <td>Check manifest integrity, optional Ed25519 authenticity, state freshness, and verdict.</td>
+                <td><code>--trust-store PATH</code>, <code>--public-key PATH</code>, <code>--require-signature</code>, <code>--expect-nonce VAL</code>, <code>--policy PATH</code>. Exit: <code>0</code> valid+verified, <code>1</code> valid+failed/unverified, <code>2</code> stale/invalid.</td>
+              </tr>
+              <tr>
+                <td class="rule-id"><code>ctxproof evidence bundle</code></td>
+                <td>Export a deterministic offline verification archive (<code>ctxproof-bundle-v1</code> <code>.zip</code>).</td>
+                <td>Packages <code>bundle.json</code> SHA-256 index, <code>manifest.json</code>, optional detached signature, report, contract, and policy with fixed reproducible zip timestamps.</td>
+              </tr>
+              <tr>
+                <td class="rule-id"><code>ctxproof evidence verify-bundle</code></td>
+                <td>Verify an exported <code>.zip</code> verification bundle offline without trusting archive paths.</td>
+                <td>Validates checksums, manifest digests, optional Ed25519 trust stores, and enforces zip-slip, symlink, duplicate-member, and compression-ratio bounds.</td>
+              </tr>
+              <tr>
+                <td class="rule-id"><code>ctxproof policy check</code></td>
+                <td>Validate external trusted policy schema, inheritance, and repository config ceiling.</td>
+                <td><code>--policy PATH</code>, <code>--config PATH</code>, <code>--format text|json</code>. Exit: <code>0</code> compliant, <code>1</code> config weakening detected, <code>2</code> invalid/in-repo policy.</td>
+              </tr>
+              <tr>
+                <td class="rule-id"><code>ctxproof policy sign</code></td>
+                <td>Attach a domain-separated Ed25519 detached signature (<code>.sig.json</code>) to an external policy.</td>
+                <td>Signs raw policy bytes under <code>ctxproof-policy-signature-v1\0</code> so <code>require_policy_signature = true</code> gates verify policy provenance.</td>
+              </tr>
+              <tr>
+                <td class="rule-id"><code>ctxproof doctor --sandbox</code></td>
+                <td>Report Python, Git, repository state, config, signing backend, sandbox backends, and languages.</td>
+                <td>Probes Linux <code>bwrap</code> / <code>firejail</code> vs. <code>restricted-direct</code>, PyCA <code>cryptography</code>, and parser capability levels (<code>--json</code> available).</td>
+              </tr>
+              <tr>
+                <td class="rule-id"><code>ctxproof mcp</code></td>
+                <td>Start the hardened read-only MCP stdio JSON-RPC 2.0 server.</td>
+                <td>Supports <code>-C PATH</code> (before <code>mcp</code>), <code>--config</code>, <code>--policy</code>, <code>--trust-store</code>. Zero network access, zero writes, zero code execution.</td>
+              </tr>
+              <tr>
+                <td class="rule-id"><code>rules</code> &middot; <code>explain</code> &middot; <code>init</code> &middot; <code>baseline</code> &middot; <code>graph</code> &middot; <code>impact</code> &middot; <code>completions</code></td>
+                <td>Explore rules, initialize schema 2 config, manage baselines, export import graphs, and generate shell completions.</td>
+                <td><code>ctxproof graph --format json|dot</code>, <code>ctxproof impact --depth N</code>, <code>ctxproof completions bash|zsh|powershell</code>.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. ARCHITECTURE -->
+    <section id="architecture" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-kicker">Architecture</div>
+          <h2>Five-stage deterministic verification pipeline</h2>
+          <p class="section-desc">
+            Every layer enforces explicit trust boundaries and resource budgets so untrusted repository data
+            cannot subvert verification, terminal rendering, or CI policy gates.
+          </p>
+        </div>
+
+        <div class="pipeline" role="region" aria-label="Verification pipeline stages">
+          <div class="stage">
+            <div class="stage-num">Stage 1 &middot; Inputs</div>
+            <h3>Isolated Git &amp; Config</h3>
+            <p><code>gitio.py</code> runs with <code>GIT_CONFIG_GLOBAL=devnull</code>, <code>core.fsmonitor=false</code>, bare-repo rejection, and strict TOML validation.</p>
+          </div>
+          <div class="stage">
+            <div class="stage-num">Stage 2 &middot; Context</div>
+            <h3>Bounded Snapshot</h3>
+            <p><code>paths.py</code> &amp; <code>budgets.py</code> enforce <code>O_NOFOLLOW</code>, <code>S_ISREG</code>, UNC/junction guards, collision checks, and an out-of-repo AST cache.</p>
+          </div>
+          <div class="stage">
+            <div class="stage-num">Stage 3 &middot; Analysis</div>
+            <h3>AST + Lexers + Patterns</h3>
+            <p>Python stdlib AST, 16-language parser matrix (<code>ctxproof-lexer-v1</code>), and line-pattern extractors run across 25 isolated rules.</p>
+          </div>
+          <div class="stage">
+            <div class="stage-num">Stage 4 &middot; Governance</div>
+            <h3>Policy, Suppressions &amp; Risk</h3>
+            <p>External <code>--policy</code> ceilings override repo configs; baselines and expiring suppressions remain visible; <code>ctxproof-risk-v1</code> scores 6 dimensions.</p>
+          </div>
+          <div class="stage">
+            <div class="stage-num">Stage 5 &middot; Outputs</div>
+            <h3>Reports, Claims &amp; Bundles</h3>
+            <p>Outputs 6 sanitized formats, 15 contract claim verdicts, schema 2 manifests, Ed25519 signatures, and <code>ctxproof-bundle-v1</code> archives.</p>
+          </div>
+        </div>
+
+        <div class="grid-3">
+          <div class="card">
+            <h3>Dual Scoring Model</h3>
+            <p>
+              <strong>Legacy score (1.x):</strong> <code>max(0, 100 - 15*errors - 5*warnings - 1*infos)</code>
+              with grades <code>A</code>&ndash;<code>F</code>.
+            </p>
+            <p>
+              <strong>Risk assessment (<code>ctxproof-risk-v1</code>):</strong> scores six dimensions
+              (<code>security</code>, <code>correctness</code>, <code>tests</code>, <code>documentation</code>,
+              <code>hygiene</code>, <code>supply_chain</code>) with weights 40/15/4, plus +8 per extra affected dimension.
+            </p>
+          </div>
+
+          <div class="card">
+            <h3>Resource Budgets &amp; Coverage</h3>
+            <p>
+              Centralized caps (<code>2 MiB</code>/file, <code>64 MiB</code> total, <code>10,000</code> files,
+              <code>25,000</code> AST lines, <code>150,000</code> AST nodes, JSON depth <code>64</code>,
+              DTD/XXE-blocked XML) track <code>coverage_complete</code>.
+            </p>
+            <p>
+              Truncated scans record explicit <code>limit_events</code> rather than silently reporting a clean pass.
+            </p>
+          </div>
+
+          <div class="card">
+            <h3>Integrity-Checked AST Cache</h3>
+            <p>
+              Out-of-repo cache (<code>--no-cache</code> to bypass) keys entries by tool version, analyzer
+              version, config digest, policy digest, and file SHA-256.
+            </p>
+            <p>
+              Tampered or corrupted cache files fail digest checks cleanly and are discarded.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. 25 RULES & LANGUAGE MATRIX -->
+    <section id="rules-matrix" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-kicker">25 Rules &amp; Language Matrix</div>
+          <h2>Complete rule catalog and honest language capabilities</h2>
+          <p class="section-desc">
+            Every rule is defined in <code>ctxproof/catalog.py</code> with explicit severity and confidence.
+            Analysis depth is declared honestly per language in <code>ctxproof/languages.py</code> and
+            <code>ctxproof/lang_parsers.py</code>.
+          </p>
+        </div>
+
+        <h3 class="mb-12">Rule Catalog (25 Rules across 8 Categories)</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">ID</th>
+                <th scope="col">Severity</th>
+                <th scope="col">Confidence</th>
+                <th scope="col">Category</th>
+                <th scope="col">What It Verifies</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="rule-id">SP001</td>
+                <td><span class="badge badge-error">error</span></td>
+                <td>high</td>
+                <td>security</td>
+                <td>Credential formats (cloud keys, tokens, JWT, private key headers, Slack/Discord webhooks, URL credentials) and secret-like assignments in added lines; values never echoed.</td>
+              </tr>
+              <tr>
+                <td class="rule-id">SP002</td>
+                <td><span class="badge badge-error">error</span></td>
+                <td>high</td>
+                <td>security</td>
+                <td>Non-deletion changes to <code>.env*</code>, private keys, keystores (<code>.key</code>, <code>.p12</code>, <code>.pfx</code>, <code>.jks</code>), and credential stores without reading file content.</td>
+              </tr>
+              <tr>
+                <td class="rule-id">SP003</td>
+                <td><span class="badge badge-warning">warning</span></td>
+                <td>medium</td>
+                <td>security</td>
+                <td>High-entropy quoted literals (&ge; 4.2 Shannon entropy) assigned to secret-like variable names outside docs and tests.</td>
+              </tr>
+              <tr>
+                <td class="rule-id">SEC001</td>
+                <td><span class="badge badge-error">error</span></td>
+                <td>high</td>
+                <td>security</td>
+                <td>Added <code>eval</code>/<code>exec</code>, <code>new Function</code>, unsafe <code>yaml.load</code>, <code>pickle</code>/<code>marshal</code>/<code>dill</code> deserialization, <code>os.system</code>/<code>os.popen</code>, and <code>subprocess(..., shell=True)</code>; Python AST alias-aware + comment-stripped lexers.</td>
+              </tr>
+              <tr>
+                <td class="rule-id">SEC002</td>
+                <td><span class="badge badge-error">error</span></td>
+                <td>high</td>
+                <td>security</td>
+                <td>Added TLS certificate verification bypasses (<code>verify=False</code>, <code>_create_unverified_context</code>, <code>CERT_NONE</code>, <code>rejectUnauthorized: false</code>, <code>InsecureSkipVerify: true</code>, <code>check_hostname=False</code>).</td>
+              </tr>
+              <tr>
+                <td class="rule-id">DOC001</td>
+                <td><span class="badge badge-error">error</span></td>
+                <td>high</td>
+                <td>documentation</td>
+                <td>Broken or repository-escaping relative links and images inside changed Markdown files (outside code fences/spans).</td>
+              </tr>
+              <tr>
+                <td class="rule-id">DOC002</td>
+                <td><span class="badge badge-warning">warning</span></td>
+                <td>medium</td>
+                <td>documentation</td>
+                <td>Documentation still referencing a symbol removed by the change and absent from remaining non-test code.</td>
+              </tr>
+              <tr>
+                <td class="rule-id">DOC003</td>
+                <td><span class="badge badge-info">info</span></td>
+                <td>low</td>
+                <td>documentation</td>
+                <td>Source code changed without an accompanying documentation update.</td>
+              </tr>
+              <tr>
+                <td class="rule-id">DOC004</td>
+                <td><span class="badge badge-warning">warning</span></td>
+                <td>medium</td>
+                <td>documentation</td>
+                <td>Documentation still advertising a CLI flag (<code>--flag</code>) removed from code.</td>
+              </tr>
+              <tr>
+                <td class="rule-id">DOC005</td>
+                <td><span class="badge badge-warning">warning</span></td>
+                <td>high</td>
+                <td>documentation</td>
+                <td>Unchanged Markdown files still linking to paths deleted or moved by the change.</td>
+              </tr>
+              <tr>
+                <td class="rule-id">TST001</td>
+                <td><span class="badge badge-warning">warning</span></td>
+                <td>medium</td>
+                <td>tests</td>
+                <td>Changed source module with no conventionally named matching test file in the repository.</td>
+              </tr>
+              <tr>
+                <td class="rule-id">TST002</td>
+                <td><span class="badge badge-warning">warning</span></td>
+                <td>high</td>
+                <td>tests</td>
+                <td>Deleted test files or test files renamed to non-test paths.</td>
+              </tr>
+              <tr>
+                <td class="rule-id">TST003</td>
+                <td><span class="badge badge-warning">warning</span></td>
+                <td>high</td>
+                <td>tests</td>
+                <td>Added skip/disable markers in tests (<code>unittest</code>/<code>pytest</code>, Jest/Mocha/Vitest, JUnit, xUnit, NUnit, Go, Rust, RSpec, PHP).</td>
+              </tr>
+              <tr>
+                <td class="rule-id">TST004</td>
+                <td><span class="badge badge-warning">warning</span></td>
+                <td>high</td>
+                <td>tests</td>
+                <td>Tautological constant assertions (<code>assert True</code>, <code>assert x == x</code>, <code>expect(true).toBe(true)</code>, <code>assertTrue(true)</code>) or empty <code>pass</code>-only test functions.</td>
+              </tr>
+              <tr>
+                <td class="rule-id">AST001</td>
+                <td><span class="badge badge-error">error</span></td>
+                <td>high</td>
+                <td>syntax</td>
+                <td>Python files failing <code>ast.parse</code> when the syntax error touches an added line.</td>
+              </tr>
+              <tr>
+                <td class="rule-id">AST002</td>
+                <td><span class="badge badge-warning">warning</span></td>
+                <td>high</td>
+                <td>syntax</td>
+                <td>Mutable Python default arguments (list/dict/set literals, comprehensions, empty <code>list()</code>/<code>dict()</code>/<code>set()</code>) in touched functions.</td>
+              </tr>
+              <tr>
+                <td class="rule-id">AST003</td>
+                <td><span class="badge badge-warning">warning</span></td>
+                <td>high</td>
+                <td>syntax</td>
+                <td>Silent broad or bare exception handlers (<code>except:</code> / <code>except Exception: pass</code> in Python AST; empty <code>catch</code> blocks in JS/TS/Java/C#/C++/PHP).</td>
+              </tr>
+              <tr>
+                <td class="rule-id">AST004</td>
+                <td><span class="badge badge-warning">warning</span></td>
+                <td>high</td>
+                <td>syntax</td>
+                <td>Unreachable Python statements placed directly after <code>return</code>, <code>raise</code>, <code>break</code>, or <code>continue</code> in the same block.</td>
+              </tr>
+              <tr>
+                <td class="rule-id">QLT001</td>
+                <td><span class="badge badge-error">error</span></td>
+                <td>high</td>
+                <td>hygiene</td>
+                <td>Unresolved Git merge conflict markers (<code>&lt;&lt;&lt;&lt;&lt;&lt;&lt;</code>, <code>=======</code>, <code>&gt;&gt;&gt;&gt;&gt;&gt;&gt;</code>) added in a change.</td>
+              </tr>
+              <tr>
+                <td class="rule-id">QLT002</td>
+                <td><span class="badge badge-warning">warning</span></td>
+                <td>high</td>
+                <td>hygiene</td>
+                <td>Added <code>TODO</code>, <code>FIXME</code>, <code>HACK</code>, <code>XXX</code> markers and unimplemented stubs (<code>NotImplementedError</code>, <code>todo!()</code>).</td>
+              </tr>
+              <tr>
+                <td class="rule-id">QLT003</td>
+                <td><span class="badge badge-warning">warning</span></td>
+                <td>high</td>
+                <td>hygiene</td>
+                <td>Debugger statements and breakpoints (<code>pdb.set_trace()</code>, <code>breakpoint()</code>, <code>debugger</code>, <code>Debugger.Break()</code>, <code>binding.pry</code>, <code>xdebug_break()</code>).</td>
+              </tr>
+              <tr>
+                <td class="rule-id">RSK001</td>
+                <td><span class="badge badge-warning">warning</span></td>
+                <td>medium</td>
+                <td>risk</td>
+                <td>Change exceeds configured review budget (defaults: <code>max_files = 15</code>, <code>max_lines = 400</code>).</td>
+              </tr>
+              <tr>
+                <td class="rule-id">DEP001</td>
+                <td><span class="badge badge-info">info</span></td>
+                <td>medium</td>
+                <td>dependencies</td>
+                <td>Lockfile edited without its matching manifest (<code>package.json</code>, <code>pyproject.toml</code>, <code>Cargo.toml</code>, <code>go.mod</code>, <code>*.csproj</code>, etc.).</td>
+              </tr>
+              <tr>
+                <td class="rule-id">DEP002</td>
+                <td><span class="badge badge-warning">warning</span></td>
+                <td>medium</td>
+                <td>dependencies</td>
+                <td>Newly added unpinned wildcards (<code>*</code>, <code>latest</code>), plain HTTP package/index URLs, or unpinned <code>git+https://</code> / <code>git+ssh://</code> dependencies (signal only, not CVE data).</td>
+              </tr>
+              <tr>
+                <td class="rule-id">REPO001</td>
+                <td><span class="badge badge-warning">warning</span></td>
+                <td>high</td>
+                <td>repository</td>
+                <td>Repository root lacks a README file.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 class="mt-24 mb-12">Language Capability Matrix (16-Language Parser Matrix + Python AST + Text Patterns)</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Tier</th>
+                <th scope="col">Languages &amp; Extensions</th>
+                <th scope="col">Engine &amp; Actual Capabilities</th>
+                <th scope="col">Honest Boundary</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><span class="badge badge-ok">ast-aware</span></td>
+                <td><strong>Python</strong> (<code>.py</code>, <code>.pyw</code>, <code>.pyi</code>)</td>
+                <td><code>python-stdlib-ast</code> + <code>tokenize</code>: syntax errors, mutable defaults, silent broad excepts, unreachable lines, vacuous test assertions, alias-resolved security nodes, signatures, API compat, imports, and intraprocedural taint flow helpers.</td>
+                <td>Intraprocedural only; dynamic <code>getattr</code>/metaprogramming and whole-program cross-file taint remain out of scope.</td>
+              </tr>
+              <tr>
+                <td><span class="badge badge-info">syntax-aware</span></td>
+                <td><strong>15 non-Python lexers</strong> (16 total with Python in parser matrix): JavaScript, TypeScript, Go, Rust, Java, C, C++, C#, Ruby, PHP, Bash/Shell, PowerShell, Lua, Luau, SQL</td>
+                <td><code>ctxproof-lexer-v1</code>: zero-dependency lexical tokenizers stripping comments/strings accurately (nested Rust <code>/* /* */ */</code>, Lua long brackets, JS regex vs. division, PowerShell <code>&lt;# #&gt;</code>), extracting symbols, imports, empty catches, weak assertions, and comment-immune security calls.</td>
+                <td>Not a full compiler, macro expander, or typechecker. Optional <code>tree-sitter</code> presence is detected safely without requiring C bindings in core.</td>
+              </tr>
+              <tr>
+                <td><span class="badge badge-warning">line-pattern</span></td>
+                <td><strong>Kotlin</strong>, <strong>Swift</strong>, <strong>Scala</strong>, <strong>Dart</strong>, <strong>Vue</strong>, <strong>Svelte</strong></td>
+                <td>Line-oriented rules for secrets, security patterns, test skips, hygiene markers, and test conventions (plus line-pattern symbol extraction for Kotlin/Swift/Scala).</td>
+                <td>No AST, lexical comment masking, or type/import resolution yet.</td>
+              </tr>
+              <tr>
+                <td><span class="badge badge-neutral">documentation-links</span></td>
+                <td><strong>Markdown / MDX</strong> (<code>.md</code>, <code>.markdown</code>, <code>.mdx</code>), <strong>reStructuredText</strong> (<code>.rst</code>)</td>
+                <td>Relative Markdown link extraction/resolution outside code fences/spans, deleted-link detection, removed-symbol and CLI-flag drift checks.</td>
+                <td>Link resolution inside <code>.rst</code> is not implemented; external <code>https://</code> links are not fetched offline.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. TASK CONTRACTS & EVIDENCE BUNDLES -->
+    <section id="contracts-evidence" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-kicker">Task Contracts &amp; Evidence Bundles</div>
+          <h2>Verify what changed, run structured checks, and seal portable proof</h2>
+          <p class="section-desc">
+            Replace informal agent summaries with TOML contracts (<code>schema = 1</code> or <code>2</code>),
+            structured test parsing, state-bound manifests, optional Ed25519 signatures, and tamper-evident
+            <code>ctxproof-bundle-v1</code> archives.
+          </p>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h3>Schema 2 Task Contract (<code>.ctxproof-contract.toml</code>)</h3>
+            <pre><code>schema = 2
+
+[task]
+id = "orders-validation"
+title = "Validate positive order totals"
+
+[scope]
+allowed_paths = ["src/orders.py", "tests/test_orders.py", "docs/*.md"]
+forbidden_paths = [".github/workflows/*"]
+
+[[claims]]
+id = "C1"
+statement = "validate_order signature changed cleanly"
+kind = "signature_changed"
+path = "src/orders.py"
+symbol = "validate_order"
+
+[[claims]]
+id = "C2"
+statement = "Changed paths stay within declared scope"
+kind = "scope_respected"
+
+[[claims]]
+id = "C3"
+statement = "Unit test suite runs and passes"
+kind = "test_passes"
+command = ["python", "-m", "unittest", "discover", "-s", "tests"]
+require_structured = true
+min_tests = 5
+
+[[claims]]
+id = "C4"
+statement = "No blocking findings remain"
+kind = "no_findings"
+severity = "error"</code></pre>
+          </div>
+
+          <div class="card">
+            <h3>15 Deterministic Claim Kinds &amp; Verification States</h3>
+            <ul class="clean-list">
+              <li><strong>Diff &amp; Scope:</strong> <code>file_changed</code>, <code>file_exists</code>, <code>file_removed</code>, <code>file_unchanged</code>, <code>scope_respected</code>, <code>content_changed</code>, <code>docs_updated</code>.</li>
+              <li><strong>Symbols, API &amp; Config:</strong> <code>symbol_defined</code>, <code>symbol_removed</code>, <code>signature_changed</code>, <code>api_compatible</code>, <code>dependency_changed</code>, <code>config_changed</code>.</li>
+              <li><strong>Execution &amp; Gate:</strong> <code>test_passes</code> (JUnit XML, TAP v12&ndash;14, <code>unittest</code>, <code>pytest</code>) and <code>no_findings</code>.</li>
+            </ul>
+            <p class="mt-12">
+              <strong>Verdicts &amp; States:</strong> Required claims determine verdict (<code>verified</code>,
+              <code>failed</code>, <code>unverified</code>) alongside granular verification states:
+              <code>VERIFIED</code>, <code>PARTIALLY_VERIFIED</code>, <code>FAILED</code>,
+              <code>INCONCLUSIVE</code>, <code>UNVERIFIABLE</code>, <code>POLICY_VIOLATION</code>,
+              <code>NOT_APPLICABLE</code>.
+            </p>
+            <p class="mt-12">
+              <strong>Structured test guards:</strong> detects empty test suites (including pytest exit <code>5</code>),
+              unchanged stale report files, DTD/XXE XML payloads, duplicate/conflicting test names, and exit-<code>0</code>
+              runs whose structured reports record failures.
+            </p>
+          </div>
+        </div>
+
+        <div class="card mt-18">
+          <h3>Evidence Lifecycle: Create, Sign, Bundle &amp; Verify Offline</h3>
+          <pre><code># 1. Generate an Ed25519 keypair outside the repository (requires ctxproof[signing])
+ctxproof evidence keygen --private ~/.config/ctxproof/ci.priv.pem --public ~/.config/ctxproof/ci.pub.pem
+
+# 2. Create state-bound schema 2 evidence with replay nonce and detached signature
+ctxproof evidence create --contract .ctxproof-contract.toml --run-checks \
+  --nonce ci-run-42 --sign-key ~/.config/ctxproof/ci.priv.pem --signer "release-ci" --detached-sig
+
+# 3. Verify live repository state, freshness, nonce, and trust store
+ctxproof evidence verify --trust-store /etc/ctxproof/trust-store.json --require-signature --expect-nonce ci-run-42
+
+# 4. Package and verify a portable ctxproof-bundle-v1 archive offline
+ctxproof evidence bundle
+ctxproof evidence verify-bundle --trust-store /etc/ctxproof/trust-store.json --require-signature</code></pre>
+          <p class="mt-12">
+            <strong>Integrity vs. Authenticity:</strong> Unsigned SHA-256 digests (<code>digest</code> and
+            <code>reproducible_digest</code>) detect accidental edits and stale worktrees (<code>authenticity: "unsigned"</code>).
+            Ed25519 signatures (domain-separated <code>ctxproof-evidence-signature-v1\0</code>) authenticate signer identity
+            against trust stores supporting key expiration (<code>not_after</code>), rotation (<code>predecessor_key_id</code>),
+            and revocation (<code>revoked_keys</code>). Bundles guard against zip-slip traversal, embedded symlinks, duplicate
+            entries, and compression-ratio zip bombs.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. TRUSTED POLICIES -->
+    <section id="trusted-policies" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-kicker">Trusted Operator Policies</div>
+          <h2>Untrusted repo configs cannot weaken external CI or team policies</h2>
+          <p class="section-desc">
+            Because <code>.ctxproof.toml</code> and <code>.ctxproof-contract.toml</code> live inside the reviewed
+            repository, an author or agent can edit them. External <code>--policy PATH</code> files enforce
+            non-negotiable floors and ceilings from outside the repository.
+          </p>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h3>Policy Ceiling &amp; Inheritance Guarantees</h3>
+            <ul class="clean-list">
+              <li><strong>Outside-repo enforcement:</strong> placing a <code>--policy</code> file inside the inspected repo fails immediately with exit <code>2</code>.</li>
+              <li><strong>Anti-weakening ceiling:</strong> repo configs cannot ignore <code>required_rules</code>, suppress <code>forbidden_suppressions</code>, raise <code>max_files</code>/<code>max_lines</code>, or relax <code>fail_on</code>.</li>
+              <li><strong>Inheritance (<code>extends</code>):</strong> child policies can tighten parent rules (up to depth 4) but any widening conflict fails closed.</li>
+              <li><strong>Supply-chain &amp; risk gates:</strong> enforce <code>blocked_packages</code>, <code>allowed_package_sources</code>, <code>max_risk_score</code>, and <code>required_claims</code>.</li>
+              <li><strong>Execution gating:</strong> contract <code>[execution]</code> blocks never grant permissions; only CLI <code>--run-checks</code> plus policy <code>allow_execution = true</code> and <code>allowed_commands</code> permit subprocesses.</li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <h3>Example Policy &amp; Detached Policy Signature</h3>
+            <pre><code>schema = 1
+
+[policy]
+id = "release-gate"
+extends = "./org-base.toml"
+fail_on = "warning"
+required_rules = ["SP001", "SP002", "SEC001", "SEC002", "AST001"]
+forbidden_suppressions = ["SP001", "SEC001"]
+forbidden_findings = ["SP001"]
+allow_execution = true
+allowed_commands = [["python", "-m", "unittest"]]
+require_sandbox = true
+require_signature = true
+require_policy_signature = true
+require_complete_coverage = true
+require_structured_tests = true
+min_tests = 5
+max_risk_score = 34
+blocked_packages = ["untrusted-pkg"]</code></pre>
+            <pre class="mt-12"><code># Validate policy compliance against repo config, or sign policy TOML
+ctxproof policy check --policy /etc/ctxproof/release-gate.toml
+ctxproof policy sign --policy /etc/ctxproof/release-gate.toml --key ~/.config/ctxproof/sec.priv.pem</code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. MCP INTEGRATION -->
+    <section id="mcp" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-kicker">MCP Integration</div>
+          <h2>Hardened read-only Model Context Protocol server over stdio</h2>
+          <p class="section-desc">
+            <code>ctxproof mcp</code> exposes repository verification and manifest status over newline-delimited
+            JSON-RPC 2.0 (protocol versions <code>2024-11-05</code>, <code>2025-03-26</code>, <code>2025-06-18</code>)
+            without giving coding assistants write or shell-execution capabilities.
+          </p>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h3>Client Configuration (<code>stdio</code>)</h3>
+            <pre><code>{
+  "mcpServers": {
+    "ctxproof": {
+      "command": "ctxproof",
+      "args": [
+        "-C", "/absolute/path/to/repository",
+        "mcp",
+        "--policy", "/etc/ctxproof/policy.toml",
+        "--trust-store", "/etc/ctxproof/trust-store.json"
+      ]
+    }
+  }
+}</code></pre>
+            <p class="mt-12">
+              Note: <code>-C</code> is a global option and must precede <code>mcp</code>. No HTTP/SSE socket is opened;
+              each line is capped at <code>1 MiB</code> with JSON nesting depth capped at <code>64</code>,
+              <code>notifications/cancelled</code> tracking, and secret-redacted error text.
+            </p>
+          </div>
+
+          <div class="card">
+            <h3>9 Read-Only MCP Tools</h3>
+            <ul class="clean-list">
+              <li><code>ctxproof_check</code> &mdash; deterministic scan report in <code>json</code>, <code>markdown</code>, or <code>text</code>.</li>
+              <li><code>ctxproof_verify_contract</code> &mdash; passive contract verification (<code>run_checks=False</code>) with policy checks.</li>
+              <li><code>ctxproof_impact</code> &mdash; reverse-import dependents, matching tests, and affected docs.</li>
+              <li><code>ctxproof_evidence_status</code> &mdash; manifest integrity, signature authenticity, freshness, and state binding.</li>
+              <li><code>ctxproof_policy_status</code> &mdash; validate external operator policy against repository config.</li>
+              <li><code>ctxproof_sandbox_status</code> &mdash; inspect detected sandbox backends and execution defaults.</li>
+              <li><code>ctxproof_list_rules</code> &mdash; full catalog metadata across all 25 rules.</li>
+              <li><code>ctxproof_explain_rule</code> &mdash; summary, confidence, category, and remediation for one rule ID.</li>
+              <li><code>ctxproof_languages</code> &mdash; honest per-language analysis capability matrix.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 8. SECURITY & HONEST LIMITATIONS -->
+    <section id="security-limitations" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-kicker">Security &amp; Honest Limitations</div>
+          <h2>Explicit trust boundaries and non-claims</h2>
+          <p class="section-desc">
+            Deterministic verification lowers review blind spots, not all software risk. Every capability boundary
+            is documented in <a href="../THREAT_MODEL.md">THREAT_MODEL.md</a> so operators know exactly what a pass proves.
+          </p>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h3>Security Controls Implemented</h3>
+            <ul class="clean-list">
+              <li><strong>Zero network &amp; zero telemetry:</strong> core CLI, rules, renderers, and MCP server perform no network I/O.</li>
+              <li><strong>Secret-safe outputs:</strong> <code>SP001</code>/<code>SP003</code> never echo matched credentials; <code>SP002</code> skips reading file bytes; <code>execsec.py</code> strips secret env vars and redacts bounded test output.</li>
+              <li><strong>Containment &amp; TOCTOU guards:</strong> <code>O_NOFOLLOW</code>, <code>stat.S_ISREG</code>, Windows UNC/DOS reserved device guards, junction/symlink escape rejection, and case/NFC collision warnings.</li>
+              <li><strong>Render boundary sanitization:</strong> <code>clean_inline</code> removes ANSI/control/bidi characters; HTML emits zero scripts or external resources; XML blocks DTD/XXE; SARIF omits empty file URIs.</li>
+              <li><strong>Constrained execution:</strong> <code>--run-checks</code> runs with <code>shell=False</code>, process-tree termination on timeout, allowlisted env, and mutation checks in <code>evidence create</code>.</li>
+            </ul>
+          </div>
+
+          <div class="card card-muted">
+            <h3>Honest Limitations &amp; Non-Goals</h3>
+            <ul class="clean-list">
+              <li><strong>Not formal verification:</strong> a clean scan does not guarantee bug-free or exploit-free software. Obfuscated payloads or business-logic flaws outside rules/ASTs can pass undetected.</li>
+              <li><strong>Python-only full AST:</strong> non-Python languages use <code>ctxproof-lexer-v1</code> or line-pattern rules with no whole-program typechecking or interprocedural taint analysis.</li>
+              <li><strong>OS sandbox availability:</strong> Linux hosts with <code>bwrap</code> or <code>firejail</code> provide namespace isolation; Windows and macOS fall back to <code>restricted-direct</code> (no kernel filesystem/network sandbox). Pass <code>--require-sandbox</code> to fail closed.</li>
+              <li><strong>Unsigned digests prove integrity, not identity:</strong> SHA-256 digests alone do not prevent a motivated actor from rewriting and re-hashing an unsigned manifest. Enforce <code>--require-signature</code> with a trust store for authenticity.</li>
+              <li><strong>Test report truth:</strong> structured adapters verify counts and detect empty/stale reports, but cannot detect an intentionally fabricated test suite written to pass artificially.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="callout mt-18">
+          <h4>Verify sandbox &amp; crypto status on your host</h4>
+          <p>
+            Run <code>ctxproof doctor --sandbox</code> (or <code>ctxproof doctor --json</code>) before enforcing
+            <code>--require-sandbox</code> or <code>--require-signature</code> in CI to inspect detected isolation
+            backends and PyCA <code>cryptography</code> availability.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 9. FAQ -->
+    <section id="faq" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-kicker">FAQ</div>
+          <h2>Common engineering questions</h2>
+        </div>
+
+        <div class="faq-list">
+          <details class="faq-item" open>
+            <summary>Does ctxproof send code, diffs, or prompts to any external server or LLM?</summary>
+            <div class="faq-body">
+              <p>No. <code>ctxproof</code> has zero network code, zero telemetry, and zero third-party mandatory runtime dependencies. Every check runs locally on your repository using Python 3.11+ and <code>git</code>.</p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>Can an AI agent bypass checks by editing .ctxproof.toml or .ctxproof-contract.toml?</summary>
+            <div class="faq-body">
+              <p>Repository-local config and contract files are treated as untrusted inputs. Supply an external trusted operator policy with <code>--policy /path/outside/repo/policy.toml</code> (and optionally sign it with <code>ctxproof policy sign</code>). Any attempt in <code>.ctxproof.toml</code> to ignore required rules, suppress forbidden rules, or relax thresholds triggers a <code>PolicyViolation</code> and fails the run.</p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>What is the difference between evidence integrity and Ed25519 authenticity?</summary>
+            <div class="faq-body">
+              <p>Every schema 2 manifest records SHA-256 <code>digest</code> and <code>reproducible_digest</code> bindings over <code>HEAD</code>, tree hash, worktree files, contract, policy, and rules so accidental edits or subsequent worktree changes mark the manifest <code>stale</code> or <code>invalid</code>. Adding Ed25519 signatures via <code>ctxproof[signing]</code> (<code>--sign-key</code>, <code>--trust-store</code>, <code>--require-signature</code>) proves a trusted key holder produced that manifest.</p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>How does ctxproof handle non-Python languages like TypeScript, Go, Rust, or Luau?</summary>
+            <div class="faq-body">
+              <p>The 16-language parser matrix combines Python's standard-library AST with 15 zero-dependency <code>ctxproof-lexer-v1</code> tokenizers (JS, TS, Go, Rust, Java, C, C++, C#, Ruby, PHP, Bash, PowerShell, Lua, Luau, SQL) that mask comments/strings accurately before extracting symbols, imports, empty catches, vacuous assertions, and security sinks. Remaining registered languages (such as Kotlin, Swift, Scala, Dart, Vue, Svelte) use explicit line-pattern checks rather than claiming full AST coverage.</p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>How is this different from a linter or SAST scanner?</summary>
+            <div class="faq-body">
+              <p>Linters inspect style and semantics within one language; SAST engines perform deep whole-program analysis. <code>ctxproof</code> sits in front of them as a diff-scoped consistency and evidence gate: linking code changes to missing tests, stale docs, broken links, secrets, policy rules, and checkable agent task contracts.</p>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-grid">
+      <div>
+        <p class="footer-title">ctxproof v2.2.0</p>
+        <p class="mt-12">
+          Independent offline verification layer for code changes and AI-agent work.
+          Published by Riv0Labs under the MIT License.
+        </p>
+      </div>
+      <div>
+        <p class="footer-title">Documentation</p>
+        <ul class="footer-links">
+          <li><a href="../../README.md">README</a></li>
+          <li><a href="../ARCHITECTURE.md">Architecture</a></li>
+          <li><a href="../AGENT_WORKFLOW.md">Agent Workflow</a></li>
+          <li><a href="../EVIDENCE.md">Evidence Manifests</a></li>
+          <li><a href="../POLICY.md">Trusted Policies</a></li>
+          <li><a href="../SIGNING.md">Ed25519 Signing</a></li>
+          <li><a href="../MCP.md">MCP Server</a></li>
+          <li><a href="../THREAT_MODEL.md">Threat Model</a></li>
+        </ul>
+      </div>
+      <div>
+        <p class="footer-title">Community &amp; Governance</p>
+        <ul class="footer-links">
+          <li><a href="../community/ROADMAP.md">v2.3+ Roadmap</a></li>
+          <li><a href="../community/STARTER_ISSUES.md">Starter Issues</a></li>
+          <li><a href="../../CONTRIBUTING.md">Contributing Guide</a></li>
+          <li><a href="../../SECURITY.md">Security Policy</a></li>
+          <li><a href="../../schemas/report-v2.schema.json">Report Schema v2</a></li>
+          <li><a href="../../schemas/evidence-v2.schema.json">Evidence Schema v2</a></li>
+          <li><a href="https://pypi.org/project/ctxproof/">PyPI Package</a></li>
+          <li><a href="https://github.com/kmm405sa-cyber/ctxproof">GitHub Repository</a></li>
+        </ul>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

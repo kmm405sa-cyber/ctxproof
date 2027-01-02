@@ -1,0 +1,31 @@
+# Pre-commit configuration for CTXPROOF v2.2.0.
+# Run `pre-commit install` after copying this file to `.pre-commit-config.yaml`.
+
+repos:
+  - repo: https://github.com/kmm405sa-cyber/ctxproof
+    rev: v2.2.0
+    hooks:
+      - id: ctxproof
+        # Default hook args in .pre-commit-hooks.yaml: --staged --fail-on warning --color never
+        # Uncomment to override profile or failure threshold:
+        # args: ["check", "--staged", "--profile", "strict", "--fail-on", "warning", "--color", "never"]
+
+  # Offline / zero-network alternative using a locally installed `ctxproof` binary:
+  # - repo: local
+  #   hooks:
+  #     - id: ctxproof-local
+  #       name: ctxproof (staged check)
+  #       entry: ctxproof check --staged --fail-on warning --color never
+  #       language: system
+  #       pass_filenames: false
+  #       always_run: true
+  #       require_serial: true
+  #
+  #     - id: ctxproof-evidence-verify
+  #       name: ctxproof (verify evidence manifest)
+  #       entry: ctxproof evidence verify
+  #       language: system
+  #       stages: [manual]
+  #       pass_filenames: false
+  #       always_run: true
+  #       require_serial: true

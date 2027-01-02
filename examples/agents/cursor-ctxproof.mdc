@@ -1,0 +1,10 @@
+---
+description: Require independent ctxproof verification before claiming completion
+globs:
+  - "**/*"
+alwaysApply: true
+---
+
+- Prefer calling MCP tool `ctxproof_check` and `ctxproof_verify_contract` before summarizing edits.
+- Check `ctxproof_impact` when modifying public Python, TypeScript, JavaScript, Go, or Rust signatures.
+- Never add empty catch/except handlers, unreachable statements, tautological tests (`assert True` / `expect(true).toBe(true)`), or disabled skip markers.

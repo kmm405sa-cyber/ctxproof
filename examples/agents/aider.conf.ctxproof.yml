@@ -1,0 +1,5 @@
+# Aider configuration snippet integrating CTXPROOF verification
+auto-lint: true
+lint-cmd:
+  - "python -m ctxproof check --non-interactive --fail-on warning"
+test-cmd: "python -m ctxproof agent verify --contract .ctxproof-contract.toml --non-interactive --run-checks"

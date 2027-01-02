@@ -4,23 +4,35 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag name (e.g. v2.1.0)
+        description: Release tag name (e.g. v2.2.0)
         required: true
         type: string
 
-permissions:
-  contents: read
+# Least privilege: empty top-level permissions; each job requests only what it needs.
+permissions: {}
+
+concurrency:
+  group: release-${{ inputs.tag }}
+  cancel-in-progress: false
 
 jobs:
   verify-and-build:
-    name: Verify, build, checksum, and SBOM
+    name: Verify, build, SBOM, and SHA256SUMS
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     timeout-minutes: 20
     steps:
+      - name: Validate release tag input
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          python -c "import os, re, sys; tag = os.environ['TAG']; sys.exit(0 if re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+(?:[.-][0-9A-Za-z.-]+)?', tag) else 1)"
+
       - name: Check out tagged release
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: ${{ inputs.tag }}
+          ref: refs/tags/${{ inputs.tag }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -29,30 +41,52 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Verify package version matches tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          python -c "import os, ctxproof; assert 'v' + ctxproof.__version__ == os.environ['TAG'], (ctxproof.__version__, os.environ['TAG'])"
+
+      - name: Byte-compile and validate relative Markdown links
+        run: |
+          python -m compileall -q ctxproof tests scripts
+          python scripts/check_links.py
+
       - name: Run unit test suite (zero dependencies)
         run: python -m unittest discover -s tests -t . -v
 
       - name: Build sdist and wheel cleanly
         run: |
-          python -m pip install --upgrade pip build
+          python -m pip install --disable-pip-version-check build
           python -m build --outdir dist
 
-      - name: Generate CycloneDX SBOM and SHA256SUMS
+      - name: Generate CycloneDX SBOM and verify SHA256SUMS
         run: |
           python scripts/generate_sbom.py --dist-dir dist -o dist/ctxproof.cdx.json
+          python -c "import json, ctxproof; d = json.load(open('dist/ctxproof.cdx.json', encoding='utf-8')); assert d['bomFormat'] == 'CycloneDX' and d['metadata']['component']['version'] == ctxproof.__version__"
           (cd dist && sha256sum *.whl *.tar.gz ctxproof.cdx.json > SHA256SUMS && sha256sum -c SHA256SUMS)
+
+      - name: Smoke test built wheel zero-deps
+        run: |
+          python -m venv .venv-smoke
+          .venv-smoke/bin/python -m pip install --no-deps dist/*.whl
+          .venv-smoke/bin/ctxproof --version
+          .venv-smoke/bin/ctxproof rules --json > /dev/null
+          .venv-smoke/bin/ctxproof doctor --json > /dev/null
 
       - name: Upload release distribution artifacts
         uses: actions/upload-artifact@b4b15b8c7c6ac21ea28fcf653e2d539fd6754475 # v4.3.0
         with:
           name: release-dist
           path: dist/
+          if-no-files-found: error
           retention-days: 7
 
   attest:
     name: Build provenance attestation
     needs: verify-and-build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       id-token: write
       attestations: write
@@ -74,6 +108,7 @@ jobs:
     name: Publish to PyPI via Trusted Publishing
     needs: attest
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment:
       name: pypi
       url: https://pypi.org/p/ctxproof
@@ -86,6 +121,9 @@ jobs:
           name: release-dist
           path: dist
 
+      - name: Verify artifact checksums before publish
+        run: (cd dist && sha256sum -c SHA256SUMS)
+
       - name: Publish distributions via OIDC Trusted Publishing
         uses: pypa/gh-action-pypi-publish@67307260533b7167acd6a0c5986fad54b011d61b # release/v1
         with:
@@ -95,6 +133,7 @@ jobs:
     name: Attach assets to GitHub Release
     needs: attest
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
@@ -103,6 +142,9 @@ jobs:
         with:
           name: release-dist
           path: dist
+
+      - name: Verify artifact checksums before release attach
+        run: (cd dist && sha256sum -c SHA256SUMS)
 
       - name: Create draft release with artifacts
         env:

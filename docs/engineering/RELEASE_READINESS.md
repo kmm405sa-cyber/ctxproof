@@ -1,25 +1,24 @@
-# Release Readiness - ctxproof 2.1.0
+# Release Readiness — CTXPROOF v2.2.0
 
-Assessment date: 2027-01-02. Target version: `2.1.0` on `main` (`2b1ea6e` tag
-commit, with doc/visual polish pushed on `main`).
+Assessment date: 2027-01-02 on branch `release/v2.2.0` (derived from `main` `315ae35`).
 
-## Decision
+## Status
 
-**Tagged `v2.1.0`, published on [PyPI (`ctxproof 2.1.0`)](https://pypi.org/project/ctxproof/) and [GitHub Releases](https://github.com/kmm405sa-cyber/ctxproof/releases/tag/v2.1.0), and verified locally on Windows CPython 3.11–3.13.**
+**Release Candidate Ready locally on Windows (`404/407` passed with `3` Windows symlink skips, `0` failures; `1,650/1,650` fuzz checks passed; `twine check --strict` passed; local dist/SBOM/SHA256SUMS built and smoke-tested). Linux and macOS CI runs remain `NOT TESTED` locally pending push/tag authorization.**
 
-## Acceptance & release checklist
+## Acceptance Criteria Audit
 
-| Criterion | Status | Evidence |
-|---|---|---|
-| 100% free, MIT licensed, offline-first, no telemetry/accounts | PASS | `LICENSE`, `pyproject.toml`, zero network code |
-| Zero mandatory runtime dependencies (`dependencies = []`) | PASS | Verified on CPython `3.12 -I` & `3.13 -I`, plus `--no-deps` wheel install |
-| Optional `[signing]` extra cleanly isolated | PASS | `cryptography>=42.0` under `[project.optional-dependencies]`; fail-closed `unverifiable_no_crypto` tested |
-| Schema 2 & 1 compatibility preserved | PASS | Schema 1 config/contracts & schema 1 evidence verification tested; `report-v2.schema.json` fixed |
-| All 353 tests pass across Python 3.11–3.13 | PASS (Windows) | 350 pass / 3 Windows symlink skip (`3.11 .venv`); 346 pass / 7 skip (`3.12 -I`, `3.13 -I`) |
-| Adversarial, fuzz & mutation gates | PASS | 17 adversarial threat cases tested; 2,100 fuzz inputs (0 failures); 48/48 (100%) mutants killed |
-| Coverage measurement | PASS (91.74% / 84.84%) | Statements 91.74% (above 90% target); Branches 84.84% (just under 85% target due to Windows host POSIX branches) |
-| Packaging, CycloneDX SBOM & SHA-256 checksums | PASS | Wheel (`143,798 B`), sdist (`326,162 B`), `.cdx.json` (`1,906 B`), `SHA256SUMS` (`279 B`) built from `2b1ea6e` & verified via `twine check --strict` |
-| GitHub tag & Release publication | PUBLISHED | Annotated tag `v2.1.0` (`2b1ea6e`) and [GitHub Release v2.1.0](https://github.com/kmm405sa-cyber/ctxproof/releases/tag/v2.1.0) published with all 4 release assets |
-| Documentation & link verification | PASS | `check_links.py`: 29 Markdown files, 0 broken relative links |
-| Linux containers / macOS / Hosted CI | NOT TESTED | Docker Desktop daemon not running; no macOS runner locally; hosted CI jobs did not start remotely |
-| PyPI publication | PUBLISHED | Live at [`https://pypi.org/project/ctxproof/`](https://pypi.org/project/ctxproof/) (`ctxproof 2.1.0`, verified `pip install ctxproof==2.1.0` cleanly); Trusted Publisher also configured for `release.yml` (`pypi` environment) |
+| # | Criterion | Status | Evidence |
+|---|---|---|---|
+| 1 | 100% free, MIT licensed, offline-first, no telemetry/paywalls/accounts | PASS | `LICENSE`, `pyproject.toml`, zero runtime network calls |
+| 2 | Zero mandatory runtime dependencies (`dependencies = []`) | PASS | Verified on clean CPython `3.12` `--no-deps` venv install & `3.12`/`3.13` test runs |
+| 3 | Optional extras isolated (`[signing]`, `[parsers]`, `[all]`) | PASS | Verified in `pyproject.toml` and `test_analyzers` / `test_archives` |
+| 4 | Backward-compatible v2.0/v2.1 configs, contracts, schemas, CLI, APIs | PASS | Existing test suites (`407` total tests) pass cleanly; `docs/MIGRATION.md` documents additive changes |
+| 5 | Multi-language lexical tokenizers (16 languages + Luau/SQL) & deeper Python AST (`AST003`, `AST004`, `TST004`, dataflow) | PASS | `ctxproof/lang_parsers.py`, `ctxproof/astpy.py`, `25` rules (`tests/test_lang_parsers.py`, `tests/test_analyzers.py`, `tests/test_catalog.py`) |
+| 6 | Evidence authenticity, bundles, archive safety & freshness | PASS | `ctxproof/archives.py` (`ctxproof-bundle-v1`, zip-slip/bomb/empty-filename fixed), `signing.py` (`allow_nan=False`, `POLICY_SIGNATURE_DOMAIN`, key fingerprints), `evidence.py` |
+| 7 | Trusted policy inheritance & conflict rejection | PASS | `ctxproof/policy.py` (`extends`, non-weakening `_merge_policies`, `blocked_packages`, `allowed_package_sources`, `required_claims`), 6 examples under `examples/policies/` |
+| 8 | Cross-platform execution isolation (`execsec.py`) | PARTIAL (Windows verified) | `windows-job-object` (`resource-bounded`), `allow_unsafe`, fail-closed `--require-sandbox` verified locally; Linux/macOS runtime paths `NOT TESTED` locally |
+| 9 | Read-only 9-tool MCP server & `--annotations github` | PASS | `tests/test_mcp.py`, `tests/test_render_v2.py` |
+| 10 | Adversarial, fuzz, mutation & benchmark validation | PASS | `407` tests (`0` fail), `1,650` fuzz checks (`0` fail), `42/60` (`70%`) AST mutants killed, benchmarks recorded |
+| 11 | Documentation, agent guides, CI templates, site, visuals & links | PASS | `44` Markdown files pass `check_links.py`; refreshed `assets/*.png`; `docs/AGENT_INTEGRATIONS.md`, `examples/ci/`, `docs/site/` |
+| 12 | Packaging (`sdist`, `wheel`, SBOM, `SHA256SUMS`) | PASS (local artifacts) | Built `dist/ctxproof-2.2.0*`, `twine check --strict` passed; awaiting owner authorization before tag/push/PyPI publish |

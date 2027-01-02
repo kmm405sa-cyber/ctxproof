@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "ctxproof": {
+      "command": "ctxproof",
+      "args": ["mcp"]
+    }
+  }
+}

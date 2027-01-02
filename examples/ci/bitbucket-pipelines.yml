@@ -1,0 +1,100 @@
+# Bitbucket Pipelines verification template for CTXPROOF v2.2.0.
+# Full git clone depth is required for merge-base diff comparison on pull requests.
+
+image: python:3.12-slim
+
+clone:
+  depth: full
+
+definitions:
+  steps:
+    - step: &ctxproof-verify
+        name: Verify changes with ctxproof
+        caches:
+          - pip
+        script:
+          - apt-get update && apt-get install -y --no-install-recommends git > /dev/null
+          - rm -rf /var/lib/apt/lists/*
+          - python -m venv /tmp/ctxproof-venv
+          - /tmp/ctxproof-venv/bin/python -m pip install --no-cache-dir --no-deps "ctxproof==${CTXPROOF_VERSION:-2.2.0}"
+          - |
+            set -eu
+            CTXPROOF="/tmp/ctxproof-venv/bin/ctxproof"
+            REPORT_DIR="/tmp/ctxproof-reports"
+            mkdir -p "$REPORT_DIR"
+
+            pol_rc=0
+            if [ -n "${CTXPROOF_POLICY_FILE:-}" ]; then
+              set +e
+              "$CTXPROOF" policy check --policy "$CTXPROOF_POLICY_FILE" --format json > "$REPORT_DIR/policy-check.json"
+              pol_rc=$?
+              set -e
+              if [ "$pol_rc" -eq 2 ]; then
+                echo "ctxproof: policy check failed with exit code 2 (external policy must live outside repo)" >&2
+                mkdir -p test-reports
+                cp -r "$REPORT_DIR"/. test-reports/
+                exit 2
+              elif [ "$pol_rc" -eq 1 ]; then
+                echo "ctxproof: repository config attempts to weaken external policy" >&2
+              fi
+            fi
+
+            set -- check --color never --profile "${CTXPROOF_PROFILE:-default}" --fail-on "${CTXPROOF_FAIL_ON:-error}"
+            if [ -n "${BITBUCKET_PR_DESTINATION_BRANCH:-}" ]; then
+              git fetch --no-tags origin "$BITBUCKET_PR_DESTINATION_BRANCH" || true
+              set -- "$@" --base "origin/$BITBUCKET_PR_DESTINATION_BRANCH"
+            elif git rev-parse --verify -q "HEAD~1^{commit}" >/dev/null 2>&1; then
+              set -- "$@" --base "HEAD~1"
+            fi
+            if [ -n "${CTXPROOF_POLICY_FILE:-}" ]; then
+              set -- "$@" --policy "$CTXPROOF_POLICY_FILE"
+            fi
+
+            set +e
+            "$CTXPROOF" "$@" --format json --output "$REPORT_DIR/ctxproof.json"
+            rc=$?
+            set -e
+
+            if [ "$rc" -ne 2 ]; then
+              "$CTXPROOF" "$@" --format junit --output "$REPORT_DIR/TEST-ctxproof.xml" || true
+              "$CTXPROOF" "$@" --format sarif --output "$REPORT_DIR/ctxproof.sarif" || true
+              "$CTXPROOF" "$@" --format markdown --output "$REPORT_DIR/ctxproof.md" || true
+            fi
+
+            ev_rc=0
+            if [ "$rc" -ne 2 ] && [ "${CTXPROOF_VERIFY_EVIDENCE:-false}" = "true" ]; then
+              if [ -n "${CTXPROOF_POLICY_FILE:-}" ]; then
+                set +e
+                "$CTXPROOF" evidence verify .ctxproof/evidence.json --policy "$CTXPROOF_POLICY_FILE" --format json > "$REPORT_DIR/evidence-verify.json"
+                ev_rc=$?
+                set -e
+              else
+                set +e
+                "$CTXPROOF" evidence verify .ctxproof/evidence.json --format json > "$REPORT_DIR/evidence-verify.json"
+                ev_rc=$?
+                set -e
+              fi
+            fi
+
+            mkdir -p test-reports
+            cp -r "$REPORT_DIR"/. test-reports/
+
+            if [ "$rc" -ne 0 ]; then
+              exit "$rc"
+            fi
+            if [ "$pol_rc" -ne 0 ]; then
+              exit "$pol_rc"
+            fi
+            if [ "$ev_rc" -ne 0 ]; then
+              exit "$ev_rc"
+            fi
+        artifacts:
+          - test-reports/**
+
+pipelines:
+  pull-requests:
+    "**":
+      - step: *ctxproof-verify
+  branches:
+    main:
+      - step: *ctxproof-verify

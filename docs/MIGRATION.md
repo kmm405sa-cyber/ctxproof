@@ -1,10 +1,141 @@
-# Migrating from CTXPROOF v2.0.0 to v2.1.0
+# Migration Guide
+
+This guide covers upgrading safely across `ctxproof` 2.x releases while
+preserving backward compatibility for existing workflows, configurations, and
+contracts.
+
+---
+
+## Migrating from CTXPROOF v2.1.0 to v2.2.0
+
+`ctxproof` v2.2.0 is a backward-compatible feature and hardening release. Existing
+CLI commands, `.ctxproof.toml` schema `1`/`2` configurations, `.ctxproof-contract.toml`
+schema `1`/`2` contracts, report JSON schema `2`, evidence manifests (`schema = 1`
+and `2`), and exit codes (`0`/`1`/`2`) remain supported.
+
+Review the following behavioral upgrades before upgrading CI pipelines or Python
+API integrations:
+
+### 1. `extract_symbols_for_path` upgrades to `"syntax-aware"` for non-Python languages
+
+In `ctxproof/analyzers.py`, `extract_symbols_for_path(path, text)` now delegates
+non-Python languages supported by `ctxproof/lang_parsers.py` — **JavaScript,
+TypeScript, Go, Rust, Java, C, C++, C#, Ruby, PHP, Bash/Shell, PowerShell, Lua,
+Luau, and SQL** — to `lang_parsers.analyze_syntax()`, returning:
+
+- `capability_level = "syntax-aware"` (previously `"text-based"` or `"unsupported"`
+  for languages such as Rust/C/C++/Luau/SQL).
+- `supported = True` with line-numbered symbol coordinates derived from lexical
+  tokenizers (`ctxproof-lexer-v1`) rather than regexes that matched inside comments.
+- Python (`.py`, `.pyi`, `.pyw`) remains `"ast-aware"`. Languages without a lexical
+  parser in `lang_parsers.py` (Kotlin, Swift, Scala) remain `"text-based"`,
+  Markdown/reStructuredText remain `"documentation-links"`, and unknown extensions
+  return `"unsupported"`.
+
+**Action if using the Python API or parsing agent claim evidence:**
+- Update any downstream test or integration asserting `capability_level == "text-based"`
+  for TypeScript, JavaScript, Go, Rust, Java, C#, Ruby, or PHP to expect
+  `"syntax-aware"`.
+- Agent claims `symbol_defined`, `signature_changed`, and `api_compatible` on those
+  15 languages now populate `evidence["kind"] = "syntax-aware"` instead of
+  `"line-pattern"` or returning `unverified`.
+
+### 2. Three new deterministic rules (`AST003`, `AST004`, `TST004` — 25 rules total)
+
+`ctxproof` now ships **25 rules** (up from 22 in v2.1.0):
+
+| Rule | Severity | Category | Scope |
+|---|---|---|---|
+| `AST003` | `warning` | `syntax` | Bare `except:` or broad `except Exception:`/`except BaseException:` with pass-only bodies in Python AST, plus empty `catch {}` blocks in JS/TS/Java/C#/C++/PHP |
+| `AST004` | `warning` | `syntax` | Unreachable Python statements immediately following `return`, `raise`, `break`, or `continue` in the same block |
+| `TST004` | `warning` | `tests` | Tautological constant/self-comparison assertions (`assert True`, `assert x == x`, `assertTrue(True)`, `assertEqual(a, a)`, `expect(true).toBe(true)`) and empty `pass`-only `test_*` functions |
+
+**Impact on existing gates:**
+- Under the `default` profile (`fail_on = "error"`), these three rules emit
+  warnings and do not fail builds on their own, though they affect `score` and
+  `risk_score`.
+- Under `--profile strict` or `--fail-on warning`, newly introduced empty catches,
+  unreachable statements, or vacuous assertions will now exit `1`.
+- Prefer fixing the underlying handler, dead code, or assertion. Where legacy
+  test stubs or intentional handlers must remain temporarily, add a reasoned
+  `[[ctxproof.suppress]]` entry with an expiry date, or run `ctxproof baseline`
+  if tracking pre-existing findings.
+- Downstream scripts asserting exact rule counts (`22` -> `25`) or SARIF rule
+  descriptor lengths should update to `25`.
+
+### 3. Strict canonical JSON rejects `NaN` / `Infinity`
+
+In `ctxproof/signing.py` (`canonical_json_bytes`) and `ctxproof/evidence.py`
+(`_canonical_json`), canonical JSON serialization now enforces `allow_nan=False`:
+
+- Payloads containing Python `math.nan`, `float("inf")`, or `float("-inf")` now
+  fail closed (`SigningError` in `signing.py`, `ValueError` in `_canonical_json`)
+  instead of emitting non-standard JSON tokens (`NaN`/`Infinity`) that produce
+  inconsistent signatures across parsers.
+- Existing valid evidence manifests (which contain only finite integers, strings,
+  booleans, and `null`) are unaffected.
+
+### 4. Additive 7-state verification model & stricter test/manifest validation
+
+- `VerificationResult.to_dict()` now emits `verification_state` with one of the 7
+  normalized states (`VERIFIED`, `PARTIALLY_VERIFIED`, `FAILED`, `INCONCLUSIVE`,
+  `UNVERIFIABLE`, `POLICY_VIOLATION`, `NOT_APPLICABLE`), and each claim result adds
+  `state`, `evidence_source`, `confidence_limitations`, and `remediation`.
+- Existing `verdict` (`verified` / `failed` / `unverified`) and per-claim `status`
+  (`verified` / `refuted` / `unverified`) remain unchanged for v2.0/v2.1 consumers.
+- `test_evidence.py` now checks JUnit XML and TAP reports for duplicate case names
+  with conflicting outcomes (`conflicting_cases`) and summary/attribute count
+  mismatches (`count_mismatch`), marking contradictory runs `refuted`.
+- `evidence.py` `_validate_v2_blocks` rejects schema `2` manifests with duplicate
+  claim IDs or contradictory `verdict = "verified"` alongside non-verified required
+  claims.
+
+### 5. Policy inheritance (`extends`), conflict checks, and policy signatures
+
+External `--policy PATH` files remain backward-compatible under `schema = 1` and
+now support:
+
+- **Inheritance (`extends`):** Child policies can inherit from a parent policy
+  (outside the repository, up to depth `4`, cycle-checked). Attempting to weaken
+  parent thresholds (`fail_on`, `min_confidence`, `max_files`, `max_lines`,
+  `max_risk_score`, `min_tests`), turn off parent boolean gates, re-enable locked
+  `allow_execution`, or widen `allowed_paths` / `allowed_commands` /
+  `allowed_package_sources` raises `PolicyError` (exit `2`).
+- **New optional policy controls:** `blocked_packages`, `allowed_package_sources`,
+  `max_risk_score`, `required_claims`, `require_policy_signature`, and
+  `block_config_weakening`.
+- **Policy signatures:** Sign external policies with `ctxproof policy sign`
+  (detached `<policy>.sig.json` under domain `ctxproof-policy-signature-v1\0`) and
+  enforce via `require_policy_signature = true` or trust stores.
+
+### 6. New optional extras, CLI commands, CI formats, and MCP tools
+
+All additions are strictly opt-in and non-breaking:
+
+- **Optional extras:**
+  - `pip install 'ctxproof[parsers]'` adds optional `tree-sitter>=0.22` detection.
+  - `pip install 'ctxproof[all]'` installs both `[signing]` and `[parsers]`.
+  - `pip install ctxproof` remains zero-dependency.
+- **New CLI commands & flags:**
+  - `ctxproof evidence bundle` / `ctxproof evidence verify-bundle` (offline
+    zip-slip/zip-bomb-protected `ctxproof-bundle-v1` archives).
+  - `ctxproof policy sign` (detached Ed25519 signing for external policy files).
+  - `ctxproof doctor --sandbox` (cross-platform sandbox & resource-limit report).
+  - `ctxproof check --annotations github` (GitHub Actions workflow command annotations).
+  - `--debug` and `--non-interactive` CLI options.
+- **Expanded MCP server (`ctxproof mcp`):** Adds read-only tools
+  `ctxproof_verify_contract`, `ctxproof_sandbox_status`, and `ctxproof_policy_status`
+  (`9` read-only tools total, up from `6`).
+
+---
+
+## Migrating from CTXPROOF v2.0.0 to v2.1.0
 
 `ctxproof` v2.1.0 preserves backward compatibility for v2.0.0 workflows, configs,
 contracts, and existing v1 evidence manifests while closing security gaps identified
 in the baseline audit.
 
-## What stays compatible
+### What stays compatible
 
 - **CLI commands & flags:** `check` / `scan`, `rules`, `explain`, `init`, `doctor`,
   `baseline`, `graph`, `impact`, `agent verify` / `template`, `evidence create` /
@@ -26,9 +157,7 @@ in the baseline audit.
   v2.0.0 rule ID regex (`^[A-Z]{2,4}[0-9]{3}$`) so `SP001..SP003` and `REPO001` validate
   under [schemas/report-v2.schema.json](../schemas/report-v2.schema.json).
 
----
-
-## Security behavior changes to be aware of
+### Security behavior changes to be aware of
 
 1. **Evidence `schema = 2` is now the default output of `evidence create`:**
    - Adds `repository.identity`, `state.tree`, `submodules`, `policy`, `analyzers`,

@@ -1,46 +1,33 @@
-# Test and Validation Results - ctxproof 2.1.0
+# CTXPROOF v2.2.0 — Test and Validation Results
 
-Recorded: 2027-01-02. All numbers below are direct observations from executed
-commands in the workspace. Unexecuted targets are explicitly marked `NOT TESTED`.
+Recorded: 2027-01-02 on branch `release/v2.2.0`. All numbers below come directly
+from executed commands in this workspace; unexecuted environments are explicitly
+marked `NOT TESTED`.
 
-## Environments tested vs. not tested
+## Environments Tested vs. Not Tested
 
-| Environment | Status | Details |
+| Environment | Status | Observed Result |
 |---|---|---|
-| Windows CPython 3.11.1 (`.venv`, optional `[signing]` + dev deps) | VERIFIED | **353 tests: 350 passed, 3 Windows symlink tests skipped, 0 failed/errors** (`192.45s`) |
-| Windows CPython 3.12.16 (`python -I`, zero third-party deps) | VERIFIED | **353 tests: 346 passed, 7 skipped** (4 `cryptography` signing + 3 Windows symlink), `0 failed/errors` (`190.81s`) |
-| Windows CPython 3.13.18 (`python -I`, zero third-party deps) | VERIFIED | **353 tests: 346 passed, 7 skipped** (4 `cryptography` signing + 3 Windows symlink), `0 failed/errors` (`187.98s`) |
-| Linux containers (`python:*-slim`) | NOT TESTED (v2.1.0) | Docker Desktop daemon pipe unavailable in session; v2.0.0 baseline ran in Linux containers (historical only) |
-| macOS runner / Hosted GitHub Actions | NOT TESTED | No macOS hardware locally; remote Actions workflows not run during local release prep |
+| Windows CPython `3.11.1` (`.venv`, `[signing]` + dev deps) | VERIFIED | **407 tests (`unittest discover`): 404 passed, 3 Windows symlink tests skipped, 0 failed/errors** (`214.557s`) |
+| Windows CPython `3.12.16` (standalone, zero third-party deps) | VERIFIED (targeted + wheel) | **78/78 targeted zero-dep tests passed** (`28.614s`) + isolated `--no-deps` wheel CLI smoke test passed (`ctxproof 2.2.0`) |
+| Windows CPython `3.13.18` (standalone, zero third-party deps) | VERIFIED (targeted) | **78/78 targeted zero-dep tests passed** (`28.334s`) |
+| Linux runners (`ubuntu-latest`, `bwrap`, `firejail`, `podman`, `setrlimit`) | NOT TESTED locally | Covered via `.github/workflows/ci.yml` matrix and command-wrapping unit mocks only |
+| macOS runners (`macos-latest`, `sandbox-exec`) | NOT TESTED locally | Covered via `.github/workflows/ci.yml` matrix and command-wrapping unit mocks only |
 
-## Summary of validation gates
+## Validation Gate Summary
 
-| Gate | Command / Tool | Observed Result |
+| Gate | Command | Result |
 |---|---|---|
-| Test suite (zero-dep CPython 3.12 `-I`) | `python -I -m unittest discover -s tests -t .` | 353 tests: 346 passed, 7 skipped, 0 failures (`190.81s`) |
-| Test suite (zero-dep CPython 3.13 `-I`) | `python -I -m unittest discover -s tests -t .` | 353 tests: 346 passed, 7 skipped, 0 failures (`187.98s`) |
-| Test suite + Branch Coverage (3.11.1) | `coverage run --branch --source=ctxproof -m unittest discover -s tests -t .` | 353 tests: 350 passed, 3 skipped; **91.74% statement (`5,719/6,234`), 84.84% branch (`2,172/2,560`), 90% combined** |
-| Fuzzing | `python scripts/fuzz_harness.py` (`hypothesis 6.179.0`, derandomized) | **2,100 generated inputs** (`300 x 7` parser/MCP/render targets), **0 failures** (`2.36s`) |
-| Mutation testing | `python scripts/mutation_test.py` (AST Compare operator flips) | **48 mutants across `budgets.py`, `execsec.py`, `signing.py`, `policy.py`: 48 killed (100.0%)** in `72.9s` |
-| JSON Schema validation | `jsonschema 4.26.0` (Draft 2020-12) | `report-v2.schema.json`, `evidence-v1.schema.json`, `evidence-v2.schema.json` meta-valid and validated live outputs |
-| Package build (`2.1.0`) | `python -m build --outdir dist` + `twine check --strict` | `ctxproof-2.1.0-py3-none-any.whl` (`143,798 B`, 44 entries) + `ctxproof-2.1.0.tar.gz` (`326,162 B`, 158 entries); `twine check --strict` `PASSED` |
-| SBOM + Checksums | `scripts/generate_sbom.py` + SHA-256 | CycloneDX 1.5 `ctxproof-2.1.0.cdx.json` (`1,906 B`) + `SHA256SUMS` |
-| Isolated zero-dep install/uninstall | Fresh CPython 3.12 venv `--no-deps` | `ctxproof 2.1.0` installed cleanly (`22` rules, `signing_available=False`), sdist installed cleanly |
-| Markdown links | `python scripts/check_links.py` | **29 Markdown files checked, 0 broken relative links** |
+| Byte-compilation | `python -m compileall -q ctxproof tests scripts` | Exit `0` |
+| Relative Markdown links | `python scripts/check_links.py` | **44 Markdown files checked, 0 broken relative links** |
+| Full test suite + branch coverage | `coverage run --branch --source=ctxproof -m unittest discover -s tests -t .` | **407 tests: 404 passed, 3 skipped, 0 failures** (`214.557s`); `7,652/8,638` statements (**88.59%**), `3,116/3,854` branches (**80.85%**), **86% combined** |
+| Hypothesis fuzz harness | `python scripts/fuzz_harness.py --iterations 150` | **11 targets x 150 = 1,650 examples, 0 failures** (`archives.py` empty-filename `IndexError` discovered and fixed before re-run) |
+| AST mutation testing | `python scripts/mutation_test.py --max-mutants 10` | **60 mutants across 6 modules: 42 killed (70.0%)** (`budgets` 80%, `archives` 80%, `signing` 80%, `policy` 70%, `execsec` 60%, `astpy` 50%) in `678.42s` |
+| Package build + metadata | `python -m build --outdir dist` + `twine check --strict dist/*` | Built `.whl` and `.tar.gz`; `twine check --strict`: **PASSED** |
+| Supply-chain SBOM & digests | `scripts/generate_sbom.py` + SHA-256 | CycloneDX 1.5 `dist/ctxproof-2.2.0.cdx.json` + `dist/SHA256SUMS` generated |
+| Clean wheel smoke test | Fresh CPython `3.12` venv `pip install --no-deps` | `ctxproof 2.2.0`, `rules --json`, `doctor --sandbox --json`: exit `0` |
 
-## Coverage note (`84.84%` vs `85.0%` branch target)
+## Honest Coverage & Mutation Assessment
 
-Statement coverage reached **91.74%** (above the 90% target). Combined branch coverage
-across all 38 source modules reached **84.84%** (`policy.py` 84.7%, `budgets.py` 97.7%,
-`config.py` 95.8%, `render.py` 91.9%, `mcp.py` 89.1%, `test_evidence.py` 88.2%,
-`signing.py` 80.9%, `evidence.py` 81.2%, `paths.py` 70.3% — several `paths.py` /
-`execsec.py` / `gitio.py` POSIX-only symlink/fork/sandbox branches do not execute on a
-Windows host).
-
-## Skipped tests on Windows
-
-- 3 Windows symlink privilege tests (`test_paths.py` x2, `test_evidence.py` x1) skip when the
-  host lacks Developer Mode symlink privilege.
-- 4 `test_signing.py` suites skip cleanly under `-I` zero-dependency interpreters where PyCA
-  `cryptography` is intentionally absent (`test_adversarial_v21.py` exercises `unverifiable_no_crypto`
-  fail-closed behavior separately).
+- Core logic modules achieved `94%–100%` coverage (`__init__`, `assessment`, `languages`, `model`, `profiles`, `rules/hygiene`, `rules/risk`, `textsafe` at `100%`; `budgets` `99%`, `analyzers`/`config` `98%`, `mcp` `97%`, `catalog`/`context`/`security_extra` `95%`, `render`/`scanner` `94%`).
+- Combined statement coverage (`88.59%`) and branch coverage (`80.85%`) sit below `90%/85%` targets primarily due to POSIX/macOS branches untested on Windows (`execsec.py` `85%`, `paths.py` `80%`), CLI interactive/error branches (`cli.py` `71%`), and optional `cryptography`-absent paths when `.venv` has `[signing]` installed (`signing.py` `80%`).

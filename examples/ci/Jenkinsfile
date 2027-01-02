@@ -1,0 +1,135 @@
+// Declarative Jenkinsfile for CTXPROOF v2.2.0 verification.
+// Requires Python 3.11+ and Git on the Jenkins agent.
+// All shell blocks read parameters through environment variables to avoid Groovy string injection.
+
+pipeline {
+    agent any
+
+    options {
+        disableConcurrentBuilds()
+        timestamps()
+    }
+
+    parameters {
+        choice(name: 'PROFILE', choices: ['default', 'strict', 'security', 'lightweight'], description: 'ctxproof rule profile')
+        choice(name: 'FAIL_ON', choices: ['error', 'warning', 'info', 'never'], description: 'Lowest finding severity that fails the gate')
+        booleanParam(name: 'VERIFY_EVIDENCE', defaultValue: false, description: 'Run ctxproof evidence verify on .ctxproof/evidence.json')
+    }
+
+    environment {
+        CTXPROOF_VERSION = '2.2.0'
+        CTXPROOF_PROFILE = "${params.PROFILE}"
+        CTXPROOF_FAIL_ON = "${params.FAIL_ON}"
+        CTXPROOF_VERIFY_EVIDENCE = "${params.VERIFY_EVIDENCE}"
+        // Optional external trusted policy file outside $WORKSPACE (configure globally or per-folder)
+        CTXPROOF_POLICY_FILE = ''
+    }
+
+    stages {
+        stage('Setup') {
+            steps {
+                sh '''#!/usr/bin/env bash
+                    set -euo pipefail
+                    mkdir -p "${WORKSPACE_TMP}/ctxproof-reports"
+                    python3 -m venv "${WORKSPACE_TMP}/ctxproof-venv"
+                    if [ "$CTXPROOF_VERIFY_EVIDENCE" = "true" ]; then
+                        "${WORKSPACE_TMP}/ctxproof-venv/bin/python" -m pip install --no-cache-dir "ctxproof[signing]==${CTXPROOF_VERSION}"
+                    else
+                        "${WORKSPACE_TMP}/ctxproof-venv/bin/python" -m pip install --no-cache-dir --no-deps "ctxproof==${CTXPROOF_VERSION}"
+                    fi
+                    "${WORKSPACE_TMP}/ctxproof-venv/bin/ctxproof" --version
+                '''
+            }
+        }
+
+        stage('Policy Check') {
+            when {
+                expression { return env.CTXPROOF_POLICY_FILE != null && env.CTXPROOF_POLICY_FILE.trim() != '' }
+            }
+            steps {
+                sh '''#!/usr/bin/env bash
+                    set -euo pipefail
+                    CTXPROOF="${WORKSPACE_TMP}/ctxproof-venv/bin/ctxproof"
+                    "$CTXPROOF" policy check --policy "$CTXPROOF_POLICY_FILE" --format json > "${WORKSPACE_TMP}/ctxproof-reports/policy-check.json"
+                '''
+            }
+        }
+
+        stage('Verify Changes') {
+            steps {
+                script {
+                    def exitCode = sh(
+                        returnStatus: true,
+                        script: '''#!/usr/bin/env bash
+                            set -euo pipefail
+                            CTXPROOF="${WORKSPACE_TMP}/ctxproof-venv/bin/ctxproof"
+                            REPORT_DIR="${WORKSPACE_TMP}/ctxproof-reports"
+
+                            base_ref=""
+                            if [ -n "${CHANGE_TARGET:-}" ]; then
+                                git fetch --no-tags origin "${CHANGE_TARGET}" || true
+                                if git rev-parse --verify -q "origin/${CHANGE_TARGET}^{commit}" >/dev/null 2>&1; then
+                                    base_ref="origin/${CHANGE_TARGET}"
+                                fi
+                            elif [ -n "${GIT_PREVIOUS_COMMIT:-}" ] && git rev-parse --verify -q "${GIT_PREVIOUS_COMMIT}^{commit}" >/dev/null 2>&1; then
+                                base_ref="${GIT_PREVIOUS_COMMIT}"
+                            elif git rev-parse --verify -q "HEAD~1^{commit}" >/dev/null 2>&1; then
+                                base_ref="HEAD~1"
+                            fi
+
+                            args=(check --color never --profile "$CTXPROOF_PROFILE" --fail-on "$CTXPROOF_FAIL_ON")
+                            if [ -n "$base_ref" ]; then args+=(--base "$base_ref"); fi
+                            if [ -n "${CTXPROOF_POLICY_FILE:-}" ]; then args+=(--policy "$CTXPROOF_POLICY_FILE"); fi
+
+                            set +e
+                            "$CTXPROOF" "${args[@]}" --format json --output "$REPORT_DIR/ctxproof.json"
+                            rc=$?
+                            set -e
+
+                            if [ "$rc" -ne 2 ]; then
+                                "$CTXPROOF" "${args[@]}" --format junit --output "$REPORT_DIR/ctxproof-junit.xml" || true
+                                "$CTXPROOF" "${args[@]}" --format sarif --output "$REPORT_DIR/ctxproof.sarif" || true
+                                "$CTXPROOF" "${args[@]}" --format markdown --output "$REPORT_DIR/ctxproof.md" || true
+                            fi
+                            exit "$rc"
+                        '''
+                    )
+                    if (exitCode == 2) {
+                        error("ctxproof failed with exit code 2 (usage, git, config, baseline, or policy error)")
+                    } else if (exitCode != 0) {
+                        error("ctxproof failed verification gate (exit code ${exitCode})")
+                    }
+                }
+            }
+        }
+
+        stage('Verify Evidence') {
+            when {
+                expression { return params.VERIFY_EVIDENCE }
+            }
+            steps {
+                sh '''#!/usr/bin/env bash
+                    set -euo pipefail
+                    CTXPROOF="${WORKSPACE_TMP}/ctxproof-venv/bin/ctxproof"
+                    args=(evidence verify .ctxproof/evidence.json --format json)
+                    if [ -n "${CTXPROOF_POLICY_FILE:-}" ]; then args+=(--policy "$CTXPROOF_POLICY_FILE"); fi
+                    "$CTXPROOF" "${args[@]}" > "${WORKSPACE_TMP}/ctxproof-reports/evidence-verify.json"
+                '''
+            }
+        }
+    }
+
+    post {
+        always {
+            sh '''#!/usr/bin/env bash
+                set -euo pipefail
+                if [ -d "${WORKSPACE_TMP}/ctxproof-reports" ]; then
+                    mkdir -p ctxproof-reports
+                    cp -r "${WORKSPACE_TMP}/ctxproof-reports"/. ctxproof-reports/
+                fi
+            '''
+            junit allowEmptyResults: true, testResults: 'ctxproof-reports/ctxproof-junit.xml'
+            archiveArtifacts allowEmptyArchive: true, artifacts: 'ctxproof-reports/**'
+        }
+    }
+}

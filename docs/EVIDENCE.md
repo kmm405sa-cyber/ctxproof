@@ -34,61 +34,53 @@ stderr and exit `2`.
 
 ## Manifest structure
 
-Schema version `1`, kind `ctxproof-evidence`. The full JSON Schema is
+Schema version `2` (default in v2.1.0), kind `ctxproof-evidence`. JSON Schemas:
+[schemas/evidence-v2.schema.json](../schemas/evidence-v2.schema.json) and legacy
 [schemas/evidence-v1.schema.json](../schemas/evidence-v1.schema.json).
 
 ```json
 {
-  "schema": 1,
+  "schema": 2,
   "kind": "ctxproof-evidence",
-  "tool": { "name": "ctxproof", "version": "2.0.0" },
-  "repository": "acme-orders",
+  "tool": { "name": "ctxproof", "version": "2.1.0", "engine_version": "2.1.0" },
+  "repository": { "name": "acme-orders", "identity": "<64 hex>" },
   "state": {
     "head": "5eb3e2f0b0c9...",
+    "tree": "9ab12c...",
     "worktree_digest": "<64 hex>",
+    "submodules": { "count": 0, "content_included": false, "truncated": false, "entries": [] },
     "diff_mode": "worktree",
     "diff_label": "working tree vs HEAD",
     "diff_sha256": "<64 hex>",
-    "files_considered": 42
+    "files_considered": 42,
+    "unborn": false,
+    "detached_head": false,
+    "shallow_clone": false,
+    "linked_worktree": false
   },
-  "contract": {
-    "id": "orders-validation",
-    "title": "Add order validation",
-    "sha256": "<64 hex of raw contract bytes>",
-    "path": ".ctxproof-contract.toml"
-  },
+  "contract": { "id": "orders-validation", "title": "...", "sha256": "<64 hex>", "path": ".ctxproof-contract.toml", "schema": 2 },
+  "policy": { "policy_digest": "<64 hex>", "rules_digest": "<64 hex>", "profile": "default", "fail_on": "error", "external_policy_applied": false },
+  "analyzers": { "python_ast": "cpython-3.12", "line_pattern": "2.1.0", "git_version": "git version ..." },
+  "coverage": { "coverage_complete": true, "files_processed": 42, "bytes_processed": 18240, "limit_events": [] },
   "verdict": "verified",
-  "verification": {
-    "contract": { "id": "orders-validation", "title": "Add order validation", "sha256": "..." },
-    "verdict": "verified",
-    "summary": { "verified": 4, "refuted": 0, "unverified": 0, "total": 4, "required": 4 },
-    "claims": [ "..." ]
-  },
-  "scan": {
-    "result": "pass",
-    "score": 100,
-    "grade": "A",
-    "fail_on": "error",
-    "profile": "default",
-    "errors": 0,
-    "warnings": 0,
-    "infos": 0,
-    "suppressed": 0
-  },
+  "verification": { "...": "..." },
+  "test_evidence": [],
+  "scan": { "result": "pass", "score": 100, "grade": "A", "fail_on": "error", "profile": "default", "risk_score": 0, "risk_level": "low", "errors": 0, "warnings": 0, "infos": 0, "suppressed": 0 },
+  "challenge_nonce": null,
+  "execution_metadata": { "timestamp_utc": null, "timestamp_trusted": false, "platform": "Linux", "python_version": "3.12.16", "sandbox_backends": ["restricted-direct"] },
+  "reproducible_digest": "sha256:<64 hex>",
   "digest": "sha256:<64 hex>"
 }
 ```
 
-### Canonical digest
+### Canonical digests & signatures
 
-`digest` is `sha256:` followed by the hex SHA-256 of the UTF-8 canonical JSON of
-the manifest **excluding the top-level `digest` field**, using sorted keys,
-compact separators (`,` and `:`), no ASCII escaping. Verification recomputes the
-digest and compares with `hmac.compare_digest`. Any structural or content change
-without a matching recomputed digest makes the manifest `invalid`.
-
-This is an integrity checksum, not a cryptographic signature. Anyone who can edit
-the manifest can recompute the digest. See [Limitations](#limitations).
+- **`reproducible_digest`:** `sha256:` over canonical sorted-key UTF-8 JSON excluding
+  `digest`, `reproducible_digest`, `signatures`, and `execution_metadata`.
+- **`digest`:** `sha256:` over canonical JSON excluding `digest` and `signatures`.
+- **Optional Ed25519 signatures:** embedded `signatures` array or detached
+  `<manifest>.sig.json` computed over `"ctxproof-evidence-signature-v1\0"` + canonical JSON.
+  See [SIGNING.md](SIGNING.md) for key generation, trust stores, rotation, and revocation.
 
 ### State binding
 
@@ -120,21 +112,19 @@ not hashed; `head` covers the commit identity.
 
 `evidence verify` performs, in order:
 
-1. **Kind and schema** (`kind == "ctxproof-evidence"`, `schema == 1`).
-2. **Digest format and integrity** (constant-time comparison). On failure status is
-   `invalid`, and the manifest's stored verdict is not returned or rendered.
-3. **Verdict validity** (`verified`, `failed` or `unverified`), then state and
-   contract block shape. Malformed blocks make the manifest `invalid`.
-4. **Current state:** recomputes HEAD and worktree digest from the repository
-   (again excluding the manifest path when verifying from CLI/MCP), and checks:
-   - HEAD equals recorded `head`;
-   - worktree digest equals recorded digest;
-   - contract digest: using `--contract PATH` if supplied, otherwise the recorded
-     repository-relative contract path. Missing, changed or invalid recorded
-     contract paths produce stale reasons. If the manifest has no contract path
-     (library-created external contract), contract drift is only covered by the
-     worktree digest if the contract is inside the repository.
-5. Any state/contract mismatch → `stale`; otherwise `valid`.
+1. **Kind and schema** (`kind == "ctxproof-evidence"`, `schema` in `{1, 2}`). Legacy
+   schema `1` manifests validate for local integrity/state (`legacy_schema: true`)
+   and cannot carry signatures.
+2. **Digest & signature verification** (constant-time `digest` and `reproducible_digest`,
+   plus optional/required Ed25519 signature verification failing closed if
+   `cryptography` is absent or signer is revoked/untrusted).
+3. **Verdict and block structure** (`verdict`, `state`, `contract`, and v2 required
+   blocks).
+4. **Current state & replay checks:** recomputes `repository_identity`, HEAD,
+   worktree digest, submodule states, contract digest, active policy digest, and
+   `--expect-nonce`.
+5. Replay/policy/state mismatches mark `status = "stale"` (`freshness = "stale"` or
+   `"replay_mismatch"`); otherwise `valid` (`freshness = "current"`).
 
 `evidence verify` does not re-run rules, claims or commands. It checks consistency
 of the manifest with current repository state. To refresh findings or verdicts,

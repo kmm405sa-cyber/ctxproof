@@ -41,39 +41,50 @@ model, threat table and residual risks are in
   JavaScript, build scripts, git hooks, configuration and contract files - are parsed
   as data, never imported or executed as part of a normal scan. The single exception
   is explicit: `test_passes` claims in an agent contract execute declared commands
-  **only** when the operator passes `--run-checks`. Those commands run unsandboxed
-  with the operator's privileges (see below).
-- **Opt-in command execution is not sandboxed.** With `--run-checks`, commands from
-  a trusted contract run with `shell=False`, a timeout, and stdin/stdout/stderr
-  discarded, but with the operator's full filesystem and network access. Never pass
-  `--run-checks` for an untrusted contract, such as one supplied by a pull request
-  from a fork. `evidence create --run-checks` compares repository state before and
-  after execution and refuses to write a manifest if commands mutated the repository.
-- **Read-only, hardened git usage.** Git commands use a sanitized environment
-  (removing `GIT_DIR`, `GIT_WORK_TREE`, external-diff, textconv, pager and prompt
-  variables), a 60-second timeout, bounded output capture, `--no-ext-diff`,
-  `--no-textconv`, `--no-color`, and validated revision arguments that reject option
-  injection. Git hooks are not run.
+  **only** when the operator passes `--run-checks` (and when any active `--policy`
+  sets `allow_execution = true`). Repository `.ctxproof-contract.toml` files cannot
+  self-authorize execution.
+- **Execution security & fail-closed sandboxing.** With `--run-checks`, commands run via
+  `ctxproof/execsec.py` with `shell=False`, allowlisted environment variables only
+  (secret env keys stripped), timeout + full process-tree termination, and bounded
+  secret-redacted output capture (spooled via temp files, capped at 512 KiB). Direct
+  execution (`restricted-direct`) does not provide kernel filesystem/network isolation;
+  use `--require-sandbox` to fail closed unless Linux `bwrap` or `firejail` is available.
+- **Trusted operator policies.** External `--policy PATH` files live outside the
+  inspected repository root (`PolicyError` if placed in-repo) and enforce floor/ceiling
+  guarantees that `.ctxproof.toml` and baselines cannot weaken (`required_rules`,
+  `forbidden_suppressions`, `fail_on`, `max_files`, `max_lines`, path scope, and
+  required signatures/coverage/structured tests).
+- **Read-only, hardened git usage.** Git commands run with an isolated configuration
+  environment (`GIT_CONFIG_GLOBAL=os.devnull`, `GIT_CONFIG_NOSYSTEM=1`), stripping
+  redirect/helper vars (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_EXTERNAL_DIFF`, etc.), plus
+  `-c core.fsmonitor=false -c diff.external= -c protocol.file.allow=never`, 60-second
+  timeouts, bounded output capture, `--no-ext-diff`, `--no-textconv`, and bare-repo
+  rejection. Submodules are inspected locally without remote fetches.
+- **Resource exhaustion protection.** `ctxproof/budgets.py` caps files scanned, per-file
+  size (2 MiB), total bytes (64 MiB), diff bytes (64 MiB), JSON depth (64), XML size
+  & element counts (rejecting `<!DOCTYPE>` / `<!ENTITY>` XXE), Python AST complexity,
+  and dependency graph size. When a limit triggers, `coverage_complete` becomes `false`
+  and reports flag incomplete coverage explicitly.
 - **No secret disclosure.** Findings for hardcoded secrets never include the matched
-  value in text, JSON, Markdown, SARIF, HTML or JUnit output. Baselines store finding
-  fingerprints and messages without source lines. Sensitive files flagged by `SP002`
-  are not read for content.
-- **Untrusted content is bounded and escaped.** Repository files are read only up to
-  2 MiB; config and contract files are capped at 1 MiB, evidence manifests at 4 MiB
-  and baselines at 8 MiB. Diffs and git output are capped. Terminal output strips
-  ANSI/control/bidi characters; Markdown, HTML, XML and SARIF escape
-  repository-controlled text. HTML reports contain no scripts or external resources.
-- **Repository-contained paths.** File reads resolve real paths and reject symlinks
-  or junctions escaping the repository root. Config, baseline, contract and manifest
-  paths are normalized and containment-checked. Escaping symlinks are never followed.
-- **Strict configuration.** `.ctxproof.toml` is parsed with `tomllib`; unknown
-  top-level keys or `[ctxproof]` keys, unknown rule IDs, wrong types, invalid profiles
-  or dates and malformed files are rejected with exit code `2`.
-- **Evidence integrity is not authenticity.** Evidence manifests carry a SHA-256
-  self-digest that detects corruption or edits, and state digests that detect drift.
-  The digest is not a cryptographic signature and does not prove who created the
-  manifest. Anyone able to rewrite the manifest can recompute its digest; signing and
-  remote attestation are deferred.
+  value in text, JSON, Markdown, SARIF, HTML or JUnit output. Test output capture
+  redacts known token prefixes, URL credentials, PEM private keys, and secret env values.
+  Sensitive files flagged by `SP002` are not read for content.
+- **Untrusted content is bounded and escaped.** Terminal output strips ANSI CSI/OSC,
+  control, format and bidi characters; Markdown (including GFM table code spans), HTML,
+  XML and SARIF escape repository-controlled text. HTML reports contain no scripts or
+  external resources.
+- **Repository-contained paths.** File reads reject UNC/device prefixes, Windows reserved
+  device names (`CON`, `NUL`, etc.), `..` segments, symlinks/junctions escaping root, and
+  use `O_NOFOLLOW` + regular-file `fstat` TOCTOU checks. Path case & Unicode NFC
+  collisions are flagged in scan metadata.
+- **Integrity vs. cryptographic authenticity.** Evidence schema 2 binds repository
+  identity, HEAD, tree, submodules, worktree digest, diff, contract, policy digest,
+  optional challenge nonces, and structured test evidence. Optional Ed25519 signing
+  (via optional `ctxproof[signing]` / PyCA `cryptography`) provides domain-separated
+  signatures, trust stores, key rotation, and key revocation, failing closed as
+  `unverifiable` if verification is requested without `cryptography`. See
+  [docs/SIGNING.md](docs/SIGNING.md).
 
 ## Known limitations relevant to security
 

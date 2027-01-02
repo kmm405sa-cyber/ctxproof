@@ -1,0 +1,71 @@
+schema = 2
+
+[task]
+id = "ctxproof-v2.1.0"
+title = "CTXPROOF v2.1.0 security, trust, reliability, and release readiness"
+description = "Self-verification contract for v2.1.0 hardening, signing, policy, test evidence, and docs."
+
+[scope]
+allowed_paths = [
+  "ctxproof/*",
+  "tests/*",
+  "schemas/*",
+  "scripts/*",
+  "docs/*",
+  "examples/*",
+  ".github/*",
+  "*.md",
+  "*.toml",
+  "*.yml",
+  ".gitignore",
+]
+forbidden_paths = ["secrets/*"]
+
+[execution]
+requires_checks = true
+sandbox_hint = "restricted-direct-or-sandbox"
+
+[[claims]]
+id = "C1"
+statement = "Core CTXPROOF Python modules changed for v2.1.0"
+kind = "file_changed"
+path = "ctxproof/*.py"
+
+[[claims]]
+id = "C2"
+statement = "Ed25519 signing entrypoint sign_manifest_payload is defined"
+kind = "symbol_defined"
+path = "ctxproof/signing.py"
+symbol = "sign_manifest_payload"
+
+[[claims]]
+id = "C3"
+statement = "External policy evaluator evaluate_policy is defined"
+kind = "symbol_defined"
+path = "ctxproof/policy.py"
+symbol = "evaluate_policy"
+
+[[claims]]
+id = "C4"
+statement = "Documentation and threat model were updated"
+kind = "docs_updated"
+path = "docs/*.md"
+
+[[claims]]
+id = "C5"
+statement = "All changes respect declared repository scope"
+kind = "scope_respected"
+
+[[claims]]
+id = "C6"
+statement = "Security, budget, policy, test-evidence, and supply-chain suites pass"
+kind = "test_passes"
+command = ["python", "-m", "unittest", "tests.test_budgets", "tests.test_execsec", "tests.test_policy", "tests.test_test_evidence", "tests.test_risk"]
+timeout = 120
+min_tests = 15
+
+[[claims]]
+id = "C7"
+statement = "No error findings remain against base branch"
+kind = "no_findings"
+severity = "error"

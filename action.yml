@@ -38,6 +38,14 @@ inputs:
     description: Optional configuration path instead of .ctxproof.toml.
     required: false
     default: ""
+  policy:
+    description: Optional external trusted policy TOML file path (outside repo).
+    required: false
+    default: ""
+  no-cache:
+    description: Set to "true" to disable incremental verification caching.
+    required: false
+    default: "false"
 
 runs:
   using: composite
@@ -54,6 +62,8 @@ runs:
         INPUT_FORMAT: ${{ inputs.format }}
         INPUT_OUTPUT: ${{ inputs.output }}
         INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_POLICY: ${{ inputs.policy }}
+        INPUT_NO_CACHE: ${{ inputs.no-cache }}
       run: |
         set -euo pipefail
         if [ -n "$INPUT_BASE" ] && [ "$INPUT_STAGED" = "true" ]; then
@@ -65,6 +75,8 @@ runs:
         if [ "$INPUT_STAGED" = "true" ]; then args+=(--staged); fi
         if [ -n "$INPUT_PROFILE" ]; then args+=(--profile "$INPUT_PROFILE"); fi
         if [ -n "$INPUT_CONFIG" ]; then args+=(--config "$INPUT_CONFIG"); fi
+        if [ -n "$INPUT_POLICY" ]; then args+=(--policy "$INPUT_POLICY"); fi
+        if [ "$INPUT_NO_CACHE" = "true" ]; then args+=(--no-cache); fi
         if [ -n "$INPUT_OUTPUT" ]; then args+=(--output "$INPUT_OUTPUT"); fi
         export PYTHONPATH="$CTXPROOF_ACTION_PATH${PYTHONPATH:+:$PYTHONPATH}"
         python -m ctxproof "${args[@]}"

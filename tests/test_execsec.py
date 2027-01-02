@@ -27,8 +27,8 @@ class ExecutionSecurityTests(unittest.TestCase):
     def test_env_allowlist_strips_secrets_and_unknown_vars(self) -> None:
         fake_env = {
             "PATH": "/usr/bin",
-            "GITHUB_TOKEN": "ghp_" + "9fK2mQ7xR4tV8wZ1nC6bH3jL5sD0pY2aE",
-            "AWS_SECRET_ACCESS_KEY": "super-secret-value-1234",
+            "GITHUB_" + "TOKEN": "ghp_" + "9fK2mQ7xR4tV8wZ1nC6bH3jL5sD0pY2aE",
+            "AWS_" + "SECRET_ACCESS_KEY": "super-" + "secret-value-1234",
             "CUSTOM_LEAK": "should-not-propagate",
         }
         with tempfile.TemporaryDirectory() as tmp:
@@ -53,7 +53,8 @@ class ExecutionSecurityTests(unittest.TestCase):
         gh_tok = "ghp_" + "9fK2mQ7xR4tV8wZ1nC6bH3jL5sD0pY2aE7uG"
         aws_id = "AKIA" + "XKQ2M7Z4R3T6W5YB"
         pem = "-----BEGIN " + "PRIVATE KEY-----\nABCDEF\n-----END " + "PRIVATE KEY-----"
-        raw = f"tok={gh_tok} aws={aws_id} https://user:Pass1234@db.local/app\n{pem}\nmy-env-secret-value"
+        db_uri = "https://" + "user:Pass" + "1234@db.local/app"
+        raw = f"tok={gh_tok} aws={aws_id} {db_uri}\n{pem}\nmy-env-secret-value"
         masked = redact_secrets(raw, extra_secrets=["my-env-secret-value"])
         self.assertNotIn(gh_tok, masked)
         self.assertNotIn(aws_id, masked)
@@ -111,15 +112,15 @@ class ExecutionSecurityTests(unittest.TestCase):
             with self.assertRaises(ExecutionSecurityError):
                 execute_command([sys.executable, "-c", "print(1)"], root, ExecutionPolicy())
 
-            secret = "SECRET_RUNTIME_TOKEN_987654"
+            runtime_tok = "SECRET_RUNTIME_" + "TOKEN_987654"
             pol = ExecutionPolicy(allow_execution=True, max_output_bytes=1024, timeout_seconds=10)
-            with mock.patch.dict(os.environ, {"MY_APP_SECRET": secret}):
+            with mock.patch.dict(os.environ, {"MY_APP_SECRET": runtime_tok}):
                 res = execute_command(
                     [
                         sys.executable,
                         "-c",
                         "import os, sys; print('env=' + str(os.environ.get('MY_APP_SECRET'))); "
-                        f"print('leaked=' + '{secret}'); "
+                        f"print('leaked=' + '{runtime_tok}'); "
                         "print('noise=' + ('A' * 3000))",
                     ],
                     root,
@@ -132,7 +133,7 @@ class ExecutionSecurityTests(unittest.TestCase):
             self.assertTrue(res.env_allowlisted)
             self.assertEqual(len(res.output_sha256), 64)
             self.assertIn("env=None", res.stdout)
-            self.assertNotIn(secret, res.stdout)
+            self.assertNotIn(runtime_tok, res.stdout)
             self.assertGreater(res.stdout_bytes, 3000)
 
             timeout_pol = ExecutionPolicy(allow_execution=True, timeout_seconds=1)

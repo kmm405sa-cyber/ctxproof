@@ -15,9 +15,12 @@ write or command-execution tools.
   requested version is missing or unsupported.
 - **Read-only:** tools never write files, never modify the repository, never execute
   contract commands or repository code, and never access the network.
-- **Scope:** bound to the repository root and configuration resolved at startup
-  (`-C PATH`, optional `--config PATH`). The server exits `2` if started outside a
-  Git working tree or with invalid configuration.
+- **Scope & policy:** bound to the repository root, configuration, optional
+  `--policy PATH`, and `--trust-store PATH` resolved at startup. Exits `2` outside
+  a Git working tree or on invalid policy/config.
+- **Bounds & cancellation:** requests capped at 1 MiB lines and JSON depth `64`;
+  string parameters validated for length and control characters; `notifications/cancelled`
+  requests aborted cleanly; error text secret-redacted.
 - **Batch requests:** not supported; a JSON array returns `-32600`.
 - **Notifications:** accepted without a response. `notifications/initialized` is
   accepted after initialization; other notifications are ignored.
@@ -26,7 +29,7 @@ write or command-execution tools.
 
 1. Client sends `initialize` with protocol version and client info. The server
    replies with protocol version, `capabilities: {"tools": {"listChanged": false}}`,
-   `serverInfo: {"name": "ctxproof", "version": "2.0.0"}` and instructions.
+   `serverInfo: {"name": "ctxproof", "version": "2.1.0"}` and instructions.
 2. Client sends `notifications/initialized` (no response).
 3. Client calls `tools/list` and `tools/call`. Before `initialize`, only `initialize`
    and `ping` are accepted; other requests return error `-32002`.
@@ -43,7 +46,7 @@ Example:
 Response to `initialize`:
 
 ```json
-{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"ctxproof","version":"2.0.0"},"instructions":"ctxproof is an offline, read-only verification layer..."}}
+{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"ctxproof","version":"2.1.0"},"instructions":"ctxproof is an offline, read-only verification layer..."}}
 ```
 
 ## Tools

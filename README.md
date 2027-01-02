@@ -3,20 +3,20 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/kmm405sa-cyber/ctxproof/releases/tag/v2.0.0"><img src="https://img.shields.io/badge/release-v2.0.0-2DD4BF?style=flat-square&amp;labelColor=0B1220" alt="Release v2.0.0" /></a>
+  <a href="https://github.com/kmm405sa-cyber/ctxproof/releases"><img src="https://img.shields.io/badge/version-v2.1.0-2DD4BF?style=flat-square&amp;labelColor=0B1220" alt="Version v2.1.0" /></a>
   <a href="https://github.com/kmm405sa-cyber/ctxproof/blob/main/pyproject.toml"><img src="https://img.shields.io/badge/python-3.11%2B-38BDF8?style=flat-square&amp;labelColor=0B1220&amp;logo=python&amp;logoColor=white" alt="Python 3.11+" /></a>
-  <img src="https://img.shields.io/badge/runtime%20dependencies-0-34D399?style=flat-square&amp;labelColor=0B1220" alt="Zero runtime dependencies" />
+  <img src="https://img.shields.io/badge/core%20dependencies-0-34D399?style=flat-square&amp;labelColor=0B1220" alt="Zero mandatory runtime dependencies" />
   <a href="#security-and-privacy"><img src="https://img.shields.io/badge/network-offline-2DD4BF?style=flat-square&amp;labelColor=0B1220" alt="Offline by design" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-818CF8?style=flat-square&amp;labelColor=0B1220" alt="MIT License" /></a>
 </p>
 
 # The Independent Verification Layer for AI-Generated Code
 
-**Trust the evidence, not the agent.**
+**Your AI agent says the task is complete. CTXPROOF checks the evidence.**
 
-`ctxproof` is an offline, deterministic verification CLI for code changes and AI-agent work. It checks a git diff against repository context, verifies task claims against evidence instead of agent statements, produces state-bound evidence manifests, and gates changes with exit codes and stable reports.
+`ctxproof` is a 100% free, open-source (MIT), offline-first, deterministic verification platform for code changes and AI-agent work. It verifies changes against repository context, evaluates task contracts against observable evidence rather than agent claims, supports trusted operator policies and optional Ed25519 cryptographic evidence signatures (`ctxproof[signing]`), and gates merges with predictable exit codes and reproducible reports.
 
-No account. No telemetry. No network calls. No third-party runtime dependencies. No repository code is executed unless you explicitly opt in with `--run-checks` for a contract you trust.
+No account. No paywall. No telemetry. No mandatory API keys or cloud services. Core analysis requires zero third-party runtime packages (`dependencies = []`), and repository code never executes unless you explicitly pass `--run-checks` for a trusted contract and permitted by active policy.
 
 ---
 
@@ -47,12 +47,15 @@ git clone https://github.com/kmm405sa-cyber/ctxproof.git
 cd ctxproof
 python -m ctxproof check --color never
 
-# Or install the ctxproof command
+# Or install from source / wheel (zero mandatory deps)
 python -m pip install .
+
+# Optional: install Ed25519 signing/verification support (PyCA cryptography)
+python -m pip install '.[signing]'
 ctxproof --version
 ```
 
-Release `v2.0.0` is published as a git tag and [GitHub Release](https://github.com/kmm405sa-cyber/ctxproof/releases/tag/v2.0.0) with wheel, source distribution and `SHA256SUMS` assets; it is not published to PyPI.
+Distribution artifacts for `v2.1.0` are prepared as standard Python wheels (`ctxproof-2.1.0-py3-none-any.whl`), source archives (`ctxproof-2.1.0.tar.gz`), CycloneDX 1.5 SBOM metadata (`scripts/generate_sbom.py`), and `SHA256SUMS`; see [docs/engineering/RELEASE_READINESS.md](docs/engineering/RELEASE_READINESS.md) for current release and PyPI status.
 
 Run it inside any git repository:
 
@@ -159,27 +162,28 @@ ctxproof agent verify --contract .ctxproof-contract.toml --run-checks
 ```
 
 - Claim statuses are `verified`, `refuted` and `unverified`. Required claims determine the verdict: any refuted required claim gives `failed`; otherwise any unverified required claim gives `unverified`; otherwise `verified`.
-- `test_passes` commands never run without `--run-checks`. They run without a shell, with output discarded, and with a timeout. They are **not sandboxed** and run with your privileges.
-- Exit codes: `0` verified, `1` failed or unverified, `2` invalid usage, git, configuration, contract or evidence error.
+- `test_passes` commands never run without `--run-checks` (and any active `--policy` must set `allow_execution = true`). They run without a shell (`shell=False`), with allowlisted environment variables only (secret variables stripped), bounded secret-redacted output capture, process-tree termination on timeout, and explicit `--require-sandbox` fail-closed support when Linux `bwrap`/`firejail` is unavailable.
+- Structured test evidence parses JUnit XML (XXE-protected), TAP, Python `unittest`, and `pytest` output; detects empty suites, stale reports, and exit-0 runs whose reports record failing tests.
+- Exit codes: `0` verified, `1` failed or unverified (or policy violation), `2` invalid usage, git, configuration, contract, policy or evidence error.
 
-Supported claim kinds: `file_changed`, `file_exists`, `symbol_defined`, `test_passes`, `docs_updated`, `no_findings`. Details are in [docs/AGENT_WORKFLOW.md](docs/AGENT_WORKFLOW.md).
+Supported claim kinds (15 total across schema `1` and `2` contracts): `file_changed`, `file_exists`, `file_removed`, `file_unchanged`, `scope_respected`, `content_changed`, `symbol_defined`, `symbol_removed`, `signature_changed`, `api_compatible`, `dependency_changed`, `config_changed`, `test_passes`, `docs_updated`, `no_findings`. Details are in [docs/AGENT_WORKFLOW.md](docs/AGENT_WORKFLOW.md).
 
-### 3. Create and verify evidence
+### 3. Create and verify evidence (with optional Ed25519 signing)
 
 ```bash
-ctxproof evidence create --run-checks
-ctxproof evidence verify
+ctxproof evidence create --run-checks --nonce ci-run-42
+ctxproof evidence verify --expect-nonce ci-run-42
 ```
 
-`evidence create` writes `.ctxproof/evidence.json` containing the contract digest, every claim result, the scan summary, the repository state (`HEAD`, worktree digest and diff digest) and a manifest self-digest. Exit code `0` means the manifest was written, whatever the verdict; `evidence verify` is the gate:
+Schema `2` manifests bind repository identity, `HEAD`, tree hash, submodule state, contract digest, active policy digest, rule digest, coverage completeness, structured test evidence, and worktree/diff digests. Optional Ed25519 signatures (via `ctxproof[signing]` / PyCA `cryptography`) separate **integrity** from **authenticity**:
 
 | `evidence verify` result | Exit code |
 |---|---|
-| Manifest integrity valid, state current, verdict `verified` | `0` |
-| Manifest valid and current, but verdict `failed` or `unverified` | `1` |
-| Manifest invalid, tampered, stale, missing, or a usage/contract error | `2` |
+| Manifest integrity & freshness valid, signature trusted (if present/required), verdict `verified` | `0` |
+| Manifest valid and current, but verdict `failed`/`unverified` or policy failed | `1` |
+| Manifest invalid, tampered, revoked/unverifiable signature, stale, replayed, or usage/contract error | `2` |
 
-The manifest digest detects corruption and edits. It is **not** a cryptographic signature and does not prove who produced the manifest. See [docs/EVIDENCE.md](docs/EVIDENCE.md).
+SHA-256 digests alone verify integrity and state binding—not signer identity. Use `--sign-key`, `--trust-store`, and `--require-signature` when cryptographic authenticity is needed. See [docs/EVIDENCE.md](docs/EVIDENCE.md) and [docs/SIGNING.md](docs/SIGNING.md).
 
 ---
 
@@ -187,19 +191,23 @@ The manifest digest detects corruption and edits. It is **not** a cryptographic 
 
 | Command | Purpose |
 |---|---|
-| `ctxproof check` (alias `scan`) | Verify a change set. Modes: default worktree, `--staged`, `--base REF`, `--range SPEC`. Options: `--profile`, `--fail-on error\|warning\|info\|never`, `--baseline PATH`, `--config PATH`, `--format`, `-o/--output`, `--color auto\|always\|never`, `--no-color` |
+| `ctxproof check` (alias `scan`) | Verify a change set. Modes: default worktree, `--staged`, `--base REF`, `--range SPEC`. Options: `--profile`, `--policy PATH`, `--no-cache`, `--fail-on error\|warning\|info\|never`, `--baseline PATH`, `--config PATH`, `--include-submodules`, `-q/--quiet`, `-v/--verbose`, `--format`, `-o/--output`, `--color`, `--no-color` |
+| `ctxproof policy check --policy PATH` | Validate an external trusted operator policy and detect config weakening |
 | `ctxproof baseline` | Record current findings as fingerprints in `.ctxproof-baseline.json` (or `-o PATH`) |
-| `ctxproof rules [--json]` | List all 21 rules with severity, category, confidence and title |
+| `ctxproof rules [--json]` | List all 22 rules with severity, category, confidence and title |
 | `ctxproof explain RULE_ID` | Show summary, fix guidance and suppression syntax for one rule |
 | `ctxproof init [--force]` | Create a starter schema 2 `.ctxproof.toml` |
-| `ctxproof doctor [--json]` | Report Python, Git, repository, config and language capability status |
-| `ctxproof graph [--format json\|dot]` | Export the import graph (Python AST; JS/TS relative imports) |
+| `ctxproof doctor [--json]` | Report Python, Git, repository, config, signing backend, sandbox capability, and language status |
+| `ctxproof graph [--format json\|dot]` | Export the bounded import graph (Python AST; JS/TS relative imports) |
 | `ctxproof impact [--format text\|json] [--depth N]` | Show dependents, related tests and related docs for the current change |
-| `ctxproof agent template [-o PATH]` | Write an annotated contract template |
-| `ctxproof agent verify [--run-checks] [--format text\|json\|markdown]` | Evaluate contract claims and render a verdict |
-| `ctxproof evidence create [--run-checks] [-o PATH] [--format text\|json]` | Create a state-bound evidence manifest (default `.ctxproof/evidence.json`) |
-| `ctxproof evidence verify [PATH] [--contract PATH] [--format text\|json]` | Verify manifest integrity, state binding and verdict |
-| `ctxproof mcp [--config PATH]` | Start the read-only MCP stdio server |
+| `ctxproof agent template [-o PATH]` | Write an annotated schema 2 contract template |
+| `ctxproof agent verify [--run-checks] [--require-sandbox] [--policy PATH]` | Evaluate contract claims (15 kinds) and render text, JSON or Markdown verdict |
+| `ctxproof evidence create [--run-checks] [--sign-key PATH] [--detached-sig] [--nonce VAL]` | Create a state-bound schema 2 evidence manifest (default `.ctxproof/evidence.json`) |
+| `ctxproof evidence verify [PATH] [--trust-store PATH] [--require-signature] [--expect-nonce VAL]` | Verify integrity, optional Ed25519 authenticity, state binding, freshness, and verdict |
+| `ctxproof evidence keygen --private PATH --public PATH` | Generate an Ed25519 keypair outside source control (`ctxproof[signing]`) |
+| `ctxproof evidence sign [PATH] --key PATH [--detached]` | Sign an existing schema 2 manifest with Ed25519 |
+| `ctxproof mcp [--config PATH] [--policy PATH] [--trust-store PATH]` | Start the hardened read-only MCP stdio server |
+| `ctxproof completions <bash\|zsh\|powershell>` | Print static shell completion script |
 
 Global option `-C PATH` runs as if `ctxproof` started in `PATH`. Use `ctxproof --help` or `ctxproof COMMAND --help` for complete flags.
 
@@ -215,15 +223,15 @@ Global option `-C PATH` runs as if `ctxproof` started in `PATH`. Use `ctxproof -
 
 ## What it checks
 
-Twenty-one deterministic rules across eight categories. Confidence is shown per rule; line-oriented rules are not full semantic analyzers.
+Twenty-two deterministic rules across eight categories (`SP001`–`DEP002`–`REPO001`). Confidence is shown per rule; Python AST rules inspect syntax/security/signatures semantically while line-oriented rules are pattern heuristics.
 
 | Rule | Severity | Confidence | Category | What it catches |
 |---|---|---|---|---|
 | `SP001` | error | high | security | Credential formats (cloud keys, tokens, JWT, private key headers, Slack/Discord webhook URLs, URL embedded credentials) and secret-like assignments in added lines; matched values are never echoed |
 | `SP002` | error | high | security | Non-deletion changes to `.env*` files, private key files, keystores and credential stores; content is not read |
 | `SP003` | warning | medium | security | High-entropy quoted literals assigned to secret-like names outside docs and tests |
-| `SEC001` | error | high | security | Added `eval`/`exec`, `new Function`, unsafe YAML load, unsafe pickle/marshal deserialization, `os.system`/`os.popen`, `child_process.exec` and `subprocess` with `shell=True` in non-test code |
-| `SEC002` | error | high | security | Added TLS verification bypasses (`verify=False`, unverified SSL contexts, `CERT_NONE`, `rejectUnauthorized: false`, `InsecureSkipVerify: true`, `sslVerify=false`, `check_hostname=False`) in non-test code |
+| `SEC001` | error | high | security | Added `eval`/`exec`, `new Function`, unsafe YAML load, unsafe pickle/marshal/dill deserialization, `os.system`/`os.popen`, `child_process.exec` and `subprocess` with `shell=True` in non-test code (Python inspected via AST to avoid docstring/comment false positives) |
+| `SEC002` | error | high | security | Added TLS verification bypasses (`verify=False`, unverified SSL contexts, `CERT_NONE`, `rejectUnauthorized: false`, `InsecureSkipVerify: true`, `sslVerify=false`, `check_hostname=False`) in non-test code (Python inspected via AST) |
 | `DOC001` | error | high | documentation | Broken relative links and images in changed Markdown (`DOC001` reports external-looking schemes as ignored; escaping links are reported) |
 | `DOC002` | warning | medium | documentation | Docs that still mention a symbol removed by the change and not defined in remaining non-test code |
 | `DOC003` | info | low | documentation | Source changed without a documentation update |
@@ -232,13 +240,14 @@ Twenty-one deterministic rules across eight categories. Confidence is shown per 
 | `TST001` | warning | medium | tests | Changed source module with no conventionally named matching test file |
 | `TST002` | warning | high | tests | Deleted test files, or test files renamed to non-test paths |
 | `TST003` | warning | high | tests | Added skip/disable markers in tests (unittest/pytest, Jest/Mocha/Vitest, JUnit, xUnit, NUnit, Go, Rust, RSpec, PHP) |
-| `AST001` | error | high | syntax | Python files that fail to parse when the parse error touches an added line (uses the running Python's `ast` parser) |
+| `AST001` | error | high | syntax | Python files that fail to parse when the parse error touches an added line (uses the running Python's `ast` parser within line/node budgets) |
 | `AST002` | warning | high | syntax | Mutable Python default arguments (list/dict/set literals, comprehensions, empty `list()`/`dict()`/`set()` factories) in touched code |
 | `QLT001` | error | high | hygiene | Added merge conflict markers |
 | `QLT002` | warning | high | hygiene | Added TODO/FIXME/HACK/XXX markers and unimplemented stubs |
 | `QLT003` | warning | high | hygiene | Added debugger statements and breakpoints |
 | `RSK001` | warning | medium | risk | Change above configured file or line limits (defaults: 15 files, 400 lines) |
 | `DEP001` | info | medium | dependencies | Lockfile changed without its manifest |
+| `DEP002` | warning | medium | dependencies | Newly added unpinned wildcards (`*`, `latest`), plain HTTP package/index URLs, or unpinned `git+https://`/`git+ssh://` dependencies in manifests |
 | `REPO001` | warning | high | repository | Repository without a root README |
 
 Use `ctxproof explain RULE_ID` for remediation guidance and `ctxproof rules --json` for machine-readable metadata.
@@ -298,7 +307,7 @@ A configured or explicitly requested baseline that is missing or malformed is an
 | `text` | Terminals | Sanitized single-line fields, aligned findings, optional ANSI color (`NO_COLOR` respected) |
 | `json` | Scripts and dashboards | Schema `2`; adds assessment, analysis, suppressed findings, confidence and fingerprints; see [schemas/report-v2.schema.json](schemas/report-v2.schema.json) |
 | `markdown` | PR comments and job summaries | Escaped tables/code spans, findings, suppressed table, risk summary |
-| `sarif` | Code scanning | SARIF 2.1.0 with all 21 rule descriptors, confidence, fingerprints and risk properties |
+| `sarif` | Code scanning | SARIF 2.1.0 with all 22 rule descriptors, confidence, fingerprints and risk properties |
 | `html` | Shareable local reports | Self-contained, script-free, no external resources, all repository text escaped |
 | `junit` | Test-report dashboards | Findings at or above the threshold become failures; otherwise recorded as passed test cases with output |
 
@@ -340,7 +349,8 @@ Use `python` with `["-m", "ctxproof", "-C", "/absolute/path/to/repository", "mcp
 - **GitLab CI:** [examples/gitlab-ci.yml](examples/gitlab-ci.yml) uses `GIT_DEPTH: "0"` so merge-base comparison works.
 - **pre-commit:** [.pre-commit-hooks.yaml](.pre-commit-hooks.yaml) defines the `ctxproof` hook (`--staged --fail-on warning`). Example config: [examples/pre-commit-config.yaml](examples/pre-commit-config.yaml).
 - **Agent guide template:** [examples/AGENTS.md](examples/AGENTS.md) tells coding agents how to produce checkable contracts and honest evidence.
-- The repository workflow [.github/workflows/ci.yml](.github/workflows/ci.yml) pins actions to commit SHAs and defines a 5-entry test matrix (Ubuntu Python 3.11-3.13, Windows 3.12, macOS 3.12) plus a wheel build/install smoke job. Hosted GitHub Actions execution was not run as part of the 2.0.0 validation and remains unverified; the workflow's test suite was executed locally on Windows CPython 3.11.1/3.12.16/3.13.18 and Linux containers CPython 3.11.18/3.12.16/3.13.18 (313 tests each), and its packaging commands were run locally. See [docs/engineering/RELEASE_READINESS.md](docs/engineering/RELEASE_READINESS.md) for the validation record and unverified items.
+- **Evidence & Signing:** Schema 2 manifests track integrity, state binding, optional replay nonces, coverage completeness, structured test evidence, and optional Ed25519 authenticity (`ctxproof[signing]`). See [docs/SIGNING.md](docs/SIGNING.md) and [docs/POLICY.md](docs/POLICY.md).
+- **The repository workflow** [.github/workflows/ci.yml](.github/workflows/ci.yml) pins actions to commit SHAs and defines a 5-entry test matrix (Ubuntu Python 3.11-3.13, Windows 3.12, macOS 3.12) plus a wheel/sdist build, SBOM, checksum, install, and uninstall smoke job. Local v2.1.0 validation executed all 353 tests on Windows CPython 3.11.1 (with optional `signing` and `jsonschema`), 3.12.16 `-I` (zero deps), and 3.13.18 `-I` (zero deps); hosted GitHub Actions and macOS runners remain unverified locally. See [docs/engineering/RELEASE_READINESS.md](docs/engineering/RELEASE_READINESS.md).
 
 Pin third-party actions to immutable commit SHAs in your own workflows. `ctxproof` never uploads reports or contacts external services; publishing to a job summary or artifact store is your workflow's choice.
 
@@ -367,10 +377,13 @@ Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). The
 | [docs/REPORT.md](docs/REPORT.md) | Problem analysis, architecture, rule reference, validation, benchmarks and limitations |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Module map, data flow, invariants and extension points |
 | [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) | Assets, trust boundaries, threats, mitigations and residual risks |
-| [docs/AGENT_WORKFLOW.md](docs/AGENT_WORKFLOW.md) | Contracts, claim semantics, verdicts, `--run-checks` and exit codes |
-| [docs/EVIDENCE.md](docs/EVIDENCE.md) | Manifest structure, state binding, verification results and limits |
-| [docs/MCP.md](docs/MCP.md) | Read-only MCP server protocol, tools, client setup and errors |
-| [schemas/](schemas/) | JSON Schema files for report v2 and evidence v1 |
+| [docs/AGENT_WORKFLOW.md](docs/AGENT_WORKFLOW.md) | Contracts (schema 1 & 2), 15 claim kinds, verdicts, `--run-checks` and exit codes |
+| [docs/EVIDENCE.md](docs/EVIDENCE.md) | Manifest schema 2 structure, state binding, freshness/replay checks and limits |
+| [docs/SIGNING.md](docs/SIGNING.md) | Optional Ed25519 keygen, embedded/detached signing, trust stores, rotation and revocation |
+| [docs/POLICY.md](docs/POLICY.md) | External trusted operator policies (`--policy`), precedence and config ceiling |
+| [docs/MIGRATION.md](docs/MIGRATION.md) | Migrating safely from v2.0.0 to v2.1.0 |
+| [docs/MCP.md](docs/MCP.md) | Hardened read-only MCP server protocol, tools, client setup and errors |
+| [schemas/](schemas/) | JSON Schema files for report v2 and evidence v1 / v2 |
 | [examples/](examples/) | Configuration, contracts, action workflow, GitLab, pre-commit and agent template |
 | [CHANGELOG.md](CHANGELOG.md) | Release history |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Development, testing, rule authoring and review expectations |
@@ -382,18 +395,17 @@ Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). The
 
 ---
 
-## Limitations and non-goals for 2.0.0
+## Limitations and honest boundaries in v2.1.0
 
-`ctxproof` is a deterministic review gate, not a formal verifier or a guarantee of safety. A clean scan does not prove the absence of secrets, defects or vulnerabilities. Key limits:
+`ctxproof` is a deterministic review gate backed by observable evidence, not a formal verifier or a guarantee of bug-free or exploit-free software. Key boundaries:
 
-- Rules are heuristics. Line-pattern rules can miss obfuscated problems and can produce false positives; use reviewed suppressions with reasons and expiry dates.
-- AST analysis exists only for Python and uses the running Python version's grammar. A Python 3.12+ syntax feature on a Python 3.11 runtime can be reported as a syntax error; run a matching interpreter in CI.
-- JavaScript/TypeScript imports are resolved by line patterns and only for relative specifiers. No type inference, call graph or data-flow/taint analysis is implemented.
-- `test_passes` proves only that a command exited `0` at that moment. Output is discarded; test quality is not assessed.
-- Evidence manifests are content-addressed but unsigned. They detect drift and accidental/tampered edits unless the attacker rewrites the digest; use external signing if you need authenticity.
-- A benign check command can still modify the repository during `agent verify --run-checks`; only `evidence create --run-checks` detects and rejects mutations.
-- Deferred from 2.0.0 and not advertised as available: local web dashboard, VS Code extension, GitHub App, full taint/data-flow analysis, Tree-sitter or other third-party parsers, online vulnerability database, automatic SBOM/license analysis, in-toto/SLSA signing, and sandboxed plugin execution.
-- Local validation covered Windows and Linux on Python 3.11-3.13 (six configurations); macOS execution and hosted CI runs were not executed and remain unverified. The project is not published to PyPI.
+- Rules are deterministic heuristics plus Python AST checks. Non-Python `SEC001`/`SEC002`/syntax checks and unparseable files still fall back to line patterns; obfuscated payloads or deeper data-flow bugs can be missed.
+- Python AST analysis parses according to the running interpreter's Python version within line/node caps (`25,000` lines / `150,000` AST nodes).
+- JavaScript/TypeScript import edges extract relative specifiers via line patterns only; no call graph, type inference, or inter-procedural taint analysis is included.
+- On hosts without Linux `bwrap` or `firejail` (such as Windows or macOS), `--run-checks` uses `restricted-direct` (allowlisted env, timeout + process-tree termination, bounded redacted output, NO kernel filesystem/network isolation). Use `--require-sandbox` to fail closed if OS isolation is required.
+- Verification of Ed25519 signatures proves a key holder signed an unchanged manifest state; it does not prove runtime business-logic correctness or offline key compromise resistance without revocation lists.
+- Deferred beyond v2.1.0: local web GUI, VS Code extension, GitHub App, inter-procedural taint/data-flow engines, Tree-sitter native grammars, and online CVE fetching.
+- Validation for v2.1.0 executed 353 tests on Windows across Python 3.11.1 (`.venv`), 3.12.16 (`-I`), and 3.13.18 (`-I`), Hypothesis fuzzing (2,100 inputs), AST mutation testing (48 mutants), wheel/sdist packaging + SBOM verification, and local benchmarks; native Linux container, macOS runner, and hosted GitHub Actions executions were not run locally during this release pass.
 
 ---
 

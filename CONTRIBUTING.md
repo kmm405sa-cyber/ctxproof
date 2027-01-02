@@ -55,26 +55,21 @@ python -m venv .venv-smoke
 
 | Path | Purpose |
 |---|---|
-| `ctxproof/catalog.py` | Single source of truth for the 21 rules: ID, severity, category, confidence, summary and fix |
-| `ctxproof/gitio.py` | Hardened read-only git integration and diff collection |
-| `ctxproof/diffparse.py` | Unified diff parser |
-| `ctxproof/context.py` | Lazy, bounded repository snapshot shared by rules |
-| `ctxproof/rules/` | Rule implementations grouped by family, deterministic registry |
-| `ctxproof/astpy.py` | Python `ast` helpers used by syntax, symbol, defaults and import analysis |
-| `ctxproof/languages.py` | Language capability registry and coverage metadata |
-| `ctxproof/model.py` | Data model, fingerprints, scoring, report schema 2 |
-| `ctxproof/assessment.py` | Six-dimension risk methodology (`ctxproof-risk-v1`) |
+| `ctxproof/catalog.py` | Single source of truth for the 22 rules: ID, severity, category, confidence, summary and fix |
+| `ctxproof/budgets.py`, `ctxproof/execsec.py` | Resource budgets, bounded JSON/XML parsers, env allowlists, secret redaction, sandbox backends |
+| `ctxproof/policy.py`, `ctxproof/signing.py` | Trusted external policies and optional Ed25519 signing/trust-store verification |
+| `ctxproof/gitio.py`, `ctxproof/diffparse.py` | Hardened read-only Git wrapper, submodule inspection, unified diff parser |
+| `ctxproof/context.py`, `ctxproof/cache.py` | Lazy bounded repository snapshot and integrity-checked incremental cache |
+| `ctxproof/rules/` | Rule implementations with per-rule error isolation (`rules_failed`) |
+| `ctxproof/astpy.py`, `ctxproof/analyzers.py`, `ctxproof/languages.py` | Python AST semantic/security/signature analysis & honest analyzer capability registry |
+| `ctxproof/model.py`, `ctxproof/assessment.py` | Data model, fingerprints, scoring, report schema 2, `ctxproof-risk-v1` |
 | `ctxproof/config.py`, `profiles.py`, `suppressions.py` | Strict schema 1/2 config, profiles, env precedence, suppressions and baselines |
-| `ctxproof/scanner.py` | Scan orchestration: diff, rules, baseline, suppressions, analysis metadata |
-| `ctxproof/depgraph.py` | Import graph, impact analysis and DOT/JSON export |
-| `ctxproof/agent.py` | Contract parsing, deterministic claim checks and verdicts |
-| `ctxproof/evidence.py` | State digest, evidence manifest create/load/verify |
-| `ctxproof/mcp.py` | Read-only MCP stdio server |
-| `ctxproof/render.py` | Text, JSON, Markdown, SARIF, HTML and JUnit renderers |
+| `ctxproof/scanner.py`, `ctxproof/depgraph.py` | Scan orchestration, path collisions, import graph and impact analysis |
+| `ctxproof/agent.py`, `ctxproof/test_evidence.py`, `ctxproof/evidence.py` | Schema 1/2 task contracts, 15 claim kinds, JUnit/TAP/unittest/pytest collectors, evidence v2 |
+| `ctxproof/mcp.py`, `ctxproof/render.py`, `ctxproof/cli.py` | Bounded MCP stdio server, 6 renderers, CLI commands and completions |
 | `ctxproof/textsafe.py`, `paths.py`, `mdlinks.py` | Output sanitization, containment-safe paths, link extraction |
-| `ctxproof/cli.py` | Command-line interface and exit codes |
-| `tests/` | `unittest` suite (313 tests) with real temporary git repositories |
-| `schemas/` | JSON Schema for report v2 and evidence v1 |
+| `tests/` | `unittest` suite (353 tests) with real temporary git repositories |
+| `schemas/` | JSON Schema for report v2 and evidence v1 / v2 |
 | `examples/` | Configuration, contracts, CI, pre-commit and agent templates |
 | `docs/` | User and engineering documentation |
 | `scripts/` | Local validation and benchmark utilities (no runtime dependency) |

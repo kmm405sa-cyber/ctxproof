@@ -48,6 +48,16 @@ classifiers = [
 ]
 dependencies = []
 
+[project.optional-dependencies]
+signing = ["cryptography>=42.0"]
+dev = [
+    "build>=1.2",
+    "coverage>=7.6",
+    "hypothesis>=6.100",
+    "jsonschema>=4.20",
+    "pytest>=8.0",
+]
+
 [project.urls]
 Homepage = "https://github.com/kmm405sa-cyber/ctxproof"
 Repository = "https://github.com/kmm405sa-cyber/ctxproof"

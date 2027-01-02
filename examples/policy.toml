@@ -1,0 +1,30 @@
+# Example trusted external operator policy (--policy PATH)
+# Store this file OUTSIDE the inspected repository root so untrusted PRs
+# cannot edit or weaken enforcement rules.
+
+schema = 1
+
+[policy]
+id = "org-standard-gate"
+description = "Require security checks, structured tests, complete coverage, and signed evidence"
+fail_on = "error"
+required_rules = ["SP001", "SP002", "SEC001", "SEC002", "AST001"]
+forbidden_suppressions = ["SP001", "SEC001", "SEC002"]
+forbidden_findings = ["SP001"]
+min_confidence = "medium"
+
+allow_execution = false
+allowed_commands = [["python", "-m", "unittest"], ["pytest"]]
+require_sandbox = false
+
+require_signature = true
+# trust_store = "/etc/ctxproof/trust-store.json"
+require_complete_coverage = true
+require_fresh_evidence = true
+require_structured_tests = true
+min_tests = 1
+
+forbidden_paths = ["secrets/*", ".github/workflows/*"]
+max_files = 25
+max_lines = 800
+block_config_weakening = true

@@ -6,13 +6,13 @@
 
 | | |
 |---|---|
-| Version | 2.0.0 |
+| Version | 2.1.0 |
 | Date | January 2027 |
 | License | MIT |
-| Runtime | Python 3.11+ and Git, zero third-party runtime dependencies |
-| Validation | 313 tests on 6 local configurations (Windows CPython 3.11.1/3.12.16/3.13.18; Linux containers CPython 3.11.18/3.12.16/3.13.18), self-scan, wheel and sdist smoke tests, JSON Schema validation, local benchmark |
-| Release | Git tag `v2.0.0` and GitHub Release with wheel, sdist and `SHA256SUMS`; not published to PyPI |
-| Hosted CI | Workflow pinned and validated locally; remote execution not verified in this release validation (see [RELEASE_READINESS.md](engineering/RELEASE_READINESS.md)) |
+| Runtime | Python 3.11+ and Git; zero mandatory runtime dependencies (`optional [signing]` via `cryptography>=42.0`) |
+| Validation | 353 tests on Windows across CPython 3.11.1, 3.12.16 `-I`, and 3.13.18 `-I`; 91.74% statement / 84.84% branch coverage; Hypothesis fuzzing (2,100 inputs); AST mutation testing (48 mutants); wheel/sdist build & smoke |
+| Release | Release branch `release/v2.1.0` prepared locally (wheel, sdist, CycloneDX SBOM, `SHA256SUMS`); public tag/PyPI publish pending owner authorization |
+| Hosted CI | Workflows pinned and commands verified locally; remote GitHub Actions & macOS execution not verified locally (see [RELEASE_READINESS.md](engineering/RELEASE_READINESS.md)) |
 
 ---
 
@@ -63,24 +63,22 @@ built around the same five properties as 1.0 plus an explicit evidence model:
   Evidence manifests bind contract digest, claim results, scan summary, `HEAD` and
   worktree content; later edits make the manifest stale.
 
-What 2.0.0 ships:
+What 2.1.0 ships:
 
-| Area | Delivered in 2.0.0 |
+| Area | Delivered in 2.1.0 |
 |---|---|
-| Rules | 21 deterministic rules (16 from 1.0, 5 new: `SEC001`, `SEC002`, `TST003`, `AST001`, `AST002`) with per-rule confidence |
-| Analysis | Python AST analysis (syntax, symbols, imports, mutable defaults); language capability registry; line-pattern coverage for 13+ languages |
-| Policy | Config schema 2 (schema 1 still valid): profiles, `fail_on`, baseline, suppressions with reasons and expiry; env overrides with documented precedence |
-| Agent verification | TOML task contracts, six deterministic claim kinds, three-state verdicts, opt-in `--run-checks` |
-| Evidence | State-bound manifests with canonical SHA-256 digest; `evidence create` / `verify`; mutation guard for `--run-checks` |
-| Graph and impact | Import graph export (JSON/DOT); dependents, related tests and related docs for the current change |
-| Reporting | Six formats: text, JSON (schema 2), Markdown, SARIF 2.1.0, HTML, JUnit XML; multi-dimension risk assessment (`ctxproof-risk-v1`) |
-| Integrations | Read-only MCP stdio server (six tools, three protocol revisions), composite GitHub Action, pre-commit hook, GitLab CI and agent templates |
-| Quality | 313 tests (up from 113) validated on Windows and Linux with Python 3.11-3.13, externally validated JSON schemas, wheel and sdist smoke tests, examples, governance files, ADRs, threat model, security review, benchmark script |
+| Rules | 22 deterministic rules (`DEP002` added for unpinned wildcards, HTTP URLs, and unpinned VCS deps in manifests; Python `SEC001`/`SEC002` routed through AST) with per-rule error isolation |
+| Analysis | Extended Python AST analysis (security hits, function signatures, API compat, import aliases, decorators, async/nested defs) + explicit analyzer capability levels |
+| Policy | Trusted external operator policy (`--policy PATH`), refused if in-repo; blocks repo `.ctxproof.toml` & baseline weakening; `ctxproof policy check` |
+| Agent verification | Schema 1 & 2 TOML contracts, `[scope]`, 15 deterministic claim kinds, structured test evidence (`JUnit XML`, TAP, `unittest`, `pytest`; empty/stale/contradictory detection), centralized `execsec` & fail-closed `--require-sandbox` |
+| Evidence & signing | Evidence schema 2 (`repository.identity`, `state.tree`, submodules, `reproducible_digest`, nonces), legacy v1 verify compat, optional Ed25519 signing via `ctxproof[signing]` (`keygen`, `sign`, trust stores, rotation, revocation) |
+| Resource & path hardening | Centralized `budgets.py`, XXE-safe XML, JSON depth bounds, `O_NOFOLLOW` + regular-file TOCTOU checks, Windows device/UNC/collision checks, isolated git config (`fsmonitor=false`), hardened MCP stdio server |
+| Performance & CLI | Integrity-checked out-of-repo incremental AST cache (`--no-cache`), `--quiet`/`--verbose`, `--include-submodules`, `completions`, CycloneDX 1.5 SBOM |
+| Validation | 353 tests on Python 3.11–3.13, adversarial matrix covering 17 threat scenarios, Hypothesis fuzzing (2,100 inputs, 0 failures), 100% AST mutation kill rate (48/48) on critical security modules |
 
-Intentionally **not** included in 2.0.0 (documented as deferred, not advertised):
-local web dashboard, VS Code extension, GitHub App, taint/data-flow analysis,
-Tree-sitter or multi-language ASTs, online vulnerability database, automatic
-SBOM/license analysis, in-toto/SLSA signing and a sandboxed plugin ecosystem.
+Intentionally **deferred** beyond 2.1.0 (not advertised as available):
+local web dashboard, VS Code extension, GitHub App, inter-procedural taint/data-flow
+analysis, Tree-sitter or multi-language ASTs, and online vulnerability databases.
 
 ---
 
@@ -741,32 +739,21 @@ against repository state.
 
 ## 12. Roadmap
 
-Directions, not commitments. Items below are **not** implemented in 2.0.0.
+Directions, not commitments. Items shipped in `v2.1.0` (optional Ed25519
+signing & trust stores, centralized resource budgets, fail-closed sandbox selection,
+CycloneDX SBOM, external trusted policies, Python AST security/signature checks,
+incremental AST cache) have graduated from the 2.0 roadmap. Remaining exploratory items:
 
-**Near term (2.x)**
-
-- Optional external signing/verification hooks for evidence manifests (for example
-  detached signatures provided by the operator), keeping the core crypto-free.
-- Additional symbol and test extractors guided by real false-positive reports.
-- Per-path configuration overrides and richer suppression policy.
-- Diff-size guards and streaming for very large repositories.
-- Docs-site link extraction beyond Markdown (reStructuredText, AsciiDoc, HTML).
-- Hosted CI confirmation on macOS and all matrix jobs in a hosted CI run.
-
-**Medium term (requires explicit design and trust model)**
-
-- Multi-language AST via an optional, separately packaged component (not a core
-  dependency).
-- Limited data-flow checks with documented soundness limits.
-- Local, script-free HTML dashboard (static report browsing).
-- GitHub App or richer CI annotations built on the existing JSON/SARIF outputs.
+- Additional parser-backed analyzers where lightweight reliable grammars exist.
+- Per-path rule tuning and richer structured test adapters.
+- Inter-procedural Python data-flow checks with documented soundness bounds.
+- Hosted multi-OS CI confirmation (including macOS) upon push/release workflow run.
 
 **Explicit non-goals for the core**
 
 - Implicit code/test execution or auto-fix.
-- Network calls, telemetry, accounts or hosted services in the core.
-- Bundling vulnerability databases, SBOM/license analysis or signing PKI.
-- A plugin runtime that executes third-party code without sandboxing.
+- Network calls, telemetry, paid feature locks, accounts, or mandatory cloud services.
+- Executing untrusted plugins without kernel sandbox isolation.
 
 ---
 
@@ -797,6 +784,7 @@ for methodology, sample definitions, and margin of error.
 | `AST001` | error | high | syntax | Python syntax error |
 | `AST002` | warning | high | syntax | Mutable default argument |
 | `DEP001` | info | medium | dependencies | Lockfile changed without manifest |
+| `DEP002` | warning | medium | dependencies | Unpinned or insecure manifest dependency |
 | `DOC001` | error | high | documentation | Broken relative Markdown link |
 | `DOC002` | warning | medium | documentation | Docs reference removed symbol |
 | `DOC003` | info | low | documentation | Code changed without documentation update |

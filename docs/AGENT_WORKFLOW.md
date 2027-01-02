@@ -7,10 +7,11 @@ claim is mapped to a deterministic check with status `verified`, `refuted` or
 
 ## Contract format
 
-Contracts are TOML, schema `1`, loaded from `.ctxproof-contract.toml` by default or
-`--contract PATH`. CLI contract paths must resolve inside the repository; symlinks
-escaping the repository are rejected. Maximum file size is 1 MiB. Unknown keys are
-rejected at every level.
+Contracts are TOML, schema `1` or `2`, loaded from `.ctxproof-contract.toml` by
+default or `--contract PATH`. Schema `2` contracts add top-level `[scope]`
+(`allowed_paths`, `forbidden_paths`) and non-authorizing `[execution]` metadata.
+CLI contract paths must resolve inside the repository; symlinks/junctions
+escaping the repository are rejected. Maximum file size is 1 MiB.
 
 ```toml
 schema = 1
@@ -46,16 +47,25 @@ Generate a commented starting file with:
 ctxproof agent template -o .ctxproof-contract.toml
 ```
 
-## Claim kinds
+## Claim kinds (15 deterministic checks)
 
 | Kind | Required keys | Optional keys | Verification rule |
 |---|---|---|---|
-| `file_changed` | `path` (glob allowed) | `required` | Verified if any path touched by the current change set (including old paths of renames) matches the shell-style glob |
-| `file_exists` | `path` (literal) | `required` | Verified if the literal path exists as a file inside the repository working tree |
-| `symbol_defined` | `path`, `symbol` | `required` | Python `.py`/`.pyi`: verified if `symbol` is a top-level function, class, assignment or annotated assignment in the successfully parsed file. Other supported languages: line-pattern symbol extractor. Unsupported extension: `unverified`. Parse failure: `refuted`. |
-| `test_passes` | `command` (non-empty string array, max 64 items, 4096 chars each) | `timeout`, `required` | Without `--run-checks`: `unverified`. With it: process exit `0` → `verified`; non-zero or timeout → `refuted`; launch failure → `unverified`. Relative executable paths with separators must stay inside the repository. |
-| `docs_updated` | `path` (glob allowed, optional in parser; if omitted matches any doc) | `required` | Verified if at least one changed path is a documentation file (`.md`, `.markdown`, `.mdx`, `.rst`) and matches the glob |
-| `no_findings` | none | `severity` (`error` by default, or `warning`/`info`), `required` | Verified if no **active** finding (after suppressions/baseline) in the scan report is at or above `severity`; otherwise refuted |
+| `file_changed` | `path` (glob) | `required` | Verified if any touched diff path (including rename old paths) matches `fnmatch` |
+| `file_exists` | `path` (literal) | `required` | Verified if literal path exists as a regular file inside the working tree |
+| `file_removed` | `path` (glob) | `required` | Verified if deleted or renamed-away path in diff matches glob |
+| `file_unchanged` | `path` (glob) | `required` | Verified if no touched diff path matches glob |
+| `scope_respected` | `[scope]` or `allowed_paths`/`forbidden_paths` | `required` | Verified if all touched diff paths stay inside allowed globs and outside forbidden globs |
+| `content_changed` | `path` (literal), `pattern` | `required` | Verified if added diff lines in `path` match regex/literal `pattern` |
+| `symbol_defined` | `path`, `symbol` | `required` | Python `.py`/`.pyi` AST top-level check; line-pattern extractor on supported non-Python; else `unverified` |
+| `symbol_removed` | `path`, `symbol` | `required` | AST/extractor check comparing `HEAD:path` vs working tree |
+| `signature_changed` | `path`, `symbol` | `required` | Python AST normalized signature diff against `HEAD:path` (`unverified` outside Python) |
+| `api_compatible` | `path` | `required` | Python AST public API compatibility check against `HEAD:path` (`unverified` outside Python) |
+| `dependency_changed` | `path`, `package` | `required` | Verified if manifest diff lines mention `package` |
+| `config_changed` | `path`, `key` | `required` | Structural TOML/JSON dotted-key diff against `HEAD:path` (`unverified` for other extensions) |
+| `test_passes` | `command` | `timeout`, `min_tests`, `test_name`, `report_path`, `report_format`, `require_structured`, `allow_empty`, `required` | Disabled without `--run-checks` (or policy approval); runs under `execsec.py` + `test_evidence.py` (JUnit XML, TAP, unittest, pytest; empty/stale/contradictory detection; `--require-sandbox` fails closed) |
+| `docs_updated` | none | `path`, `required` | Verified if changed docs path matches glob |
+| `no_findings` | none | `severity`, `required` | Verified if no active findings meet severity threshold |
 
 Notes:
 

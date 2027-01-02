@@ -5,6 +5,83 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2027-01-02
+
+Security, trust, reliability, and global open-source readiness release. Preserves
+v2.0.0 CLI compatibility, zero mandatory runtime dependencies (`dependencies = []`),
+offline operation, and MIT licensing while adding cryptographic signing (`[signing]`),
+external operator policy enforcement, hardened subprocess/filesystem/git/MCP
+boundaries, structured test evidence, and expanded AST & supply-chain checks.
+
+### Added
+
+- **Optional Ed25519 evidence signing (`ctxproof[signing]`):** New `ctxproof/signing.py`
+  powered by optional PyCA `cryptography>=42.0` (zero custom cryptographic primitives).
+  Supports `ctxproof evidence keygen`, `evidence create --sign-key [--detached-sig]`,
+  `evidence sign`, `--trust-store`, `--public-key`, `--require-signature`, key IDs,
+  key expiration (`not_after`), key rotation (`predecessor_key_id`), key revocation
+  (`revoked_keys`), and domain-separated canonical JSON signing (`ctxproof-sig-v1`).
+  Fails closed as `unverifiable_no_crypto` when crypto verification is requested
+  without the optional extra installed.
+- **Evidence Manifest Schema 2 (`schemas/evidence-v2.schema.json`):** Adds repository
+  identity hash, git `HEAD^{tree}`, submodule state, active policy & rule digests,
+  analyzer versions, resource-budget coverage summary, structured test evidence,
+  optional `--nonce` challenge replay binding, caller `--timestamp` (explicitly marked
+  `timestamp_trusted: false`), and separated deterministic `reproducible_digest`.
+  Preserves schema 1 verification compatibility (`legacy_schema: true`).
+- **Trusted operator policy engine (`ctxproof/policy.py`, `ctxproof policy check`):**
+  External `--policy PATH` (refused if placed inside the inspected repository) enforces
+  required rules, forbidden suppressions/findings, severity/confidence floors, path
+  scopes, complete coverage, structured test minimums, fresh evidence, and trusted
+  signatures without letting `.ctxproof.toml` or `.ctxproof-contract.toml` weaken them.
+- **Centralized execution security & optional sandboxing (`ctxproof/execsec.py`):**
+  Env allowlists stripping secret variables, bounded stdout/stderr spooling with
+  ANSI/secret redaction and SHA-256 digests, full process-tree termination on timeout,
+  prefix allowlists, Linux `bwrap`/`firejail` probes, and fail-closed `--require-sandbox`
+  (never falling back silently to `restricted-direct`).
+- **Structured test evidence (`ctxproof/test_evidence.py`):** Parses JUnit XML (DTD/XXE
+  protected), TAP v12–14, Python `unittest`, and `pytest` output; detects empty test
+  suites, stale unchanged reports, missing/malformed reports, and exit-0 commands
+  whose structured results contain failures or errors.
+- **Expanded agent claims (15 kinds) & schema 2 contracts:** Added `file_removed`,
+  `file_unchanged`, `scope_respected` (plus `[scope]` section), `content_changed`,
+  `symbol_removed`, `signature_changed`, `api_compatible`, `dependency_changed`, and
+  `config_changed`.
+- **Resource budgets (`ctxproof/budgets.py`) & incremental cache (`ctxproof/cache.py`):**
+  Enforces per-file, total bytes, file count, JSON nesting depth, XML DTD/element/depth,
+  AST line/node, dependency-graph, and MCP message limits (`--no-cache` flag; cache
+  stored out-of-repo with integrity verification).
+- **Supply-chain rule `DEP002` (22 rules total):** Detects newly added unpinned wildcards
+  (`"*"` / `"latest"`), plain HTTP index/package URLs, and unpinned `git+https://` /
+  `git+ssh://` dependencies in manifests.
+- **CLI & reporting additions:** Added `--quiet`/`-q`, `--verbose`/`-v`, `--no-cache`,
+  `--include-submodules`, `ctxproof policy check`, `ctxproof completions <bash|zsh|powershell>`,
+  and CycloneDX 1.5 SBOM generator (`scripts/generate_sbom.py`).
+- **Documentation & release engineering:** Added [docs/SIGNING.md](docs/SIGNING.md),
+  [docs/POLICY.md](docs/POLICY.md), [docs/MIGRATION.md](docs/MIGRATION.md),
+  hardened [.github/workflows/release.yml](.github/workflows/release.yml), and updated
+  [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
+
+### Security & Fixed
+
+- **Python AST `SEC001`/`SEC002` precision:** Routed Python files through `astpy.python_security_hits`
+  with import alias resolution, eliminating false positives inside docstrings, comments,
+  and string literals while catching aliased builtins (`from builtins import eval as ...`).
+- **Schema & renderer bugfixes:** Fixed `schemas/report-v2.schema.json` rule pattern to
+  allow `SP*` and `REPO*` (`^[A-Z]{2,4}[0-9]{3}$`); escaped `|` inside Markdown table
+  code spans (`_md_table_code`); separated HTML `.badge.high` and `.badge.critical` CSS
+  colors and risk progress bar tiers; aligned terminal `Risk` padding; omitted empty
+  SARIF/JUnit file URIs; isolated per-rule exceptions (`rules_failed`).
+- **Git & filesystem hardening:** Added `GIT_CONFIG_GLOBAL=os.devnull`,
+  `GIT_CONFIG_NOSYSTEM=1`, `core.fsmonitor=false`, `diff.external=`,
+  `protocol.file.allow=never`, bare repository rejection, submodule inspection (clean/dirty/
+  commit mismatch/uninitialized/missing/recursive without remote fetches), Windows DOS
+  device/UNC path guards, `O_NOFOLLOW` + regular-file `fstat` TOCTOU checks, and
+  case/Unicode NFC path collision detection.
+- **MCP hardening:** Enforced bounded line reads (`1 MiB`), JSON depth limit (`64`),
+  argument length/control-character bounds, `notifications/cancelled` tracking, error
+  redaction, and optional `--policy`/`--trust-store` enforcement.
+
 ## [2.0.0] - 2027-01-01
 
 The independent verification layer for AI-generated code. Version 2.0.0 is a

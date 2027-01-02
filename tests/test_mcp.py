@@ -598,12 +598,12 @@ class McpToolTests(unittest.TestCase):
         self.assertIn("[REDACTED]", contract_err["content"][0]["text"])
 
         with tempfile.TemporaryDirectory(prefix="ctxproof-mcp-sec-") as ext:
-            missing_pol = Path(ext) / f"missing_{env_secret}.toml"
+            missing_pol = Path(ext) / f"missing_{env_val}.toml"
             pol_err = secret_server.handle_message(
                 _call(5, "ctxproof_policy_status", {"policy": str(missing_pol)})
             )["result"]
             self.assertTrue(pol_err["isError"])
-            self.assertNotIn(env_secret, pol_err["content"][0]["text"])
+            self.assertNotIn(env_val, pol_err["content"][0]["text"])
             self.assertIn("[REDACTED]", pol_err["content"][0]["text"])
 
         param_err = secret_server.handle_message(

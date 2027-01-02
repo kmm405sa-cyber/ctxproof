@@ -25,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tracemalloc
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -33,6 +34,8 @@ if str(REPO_ROOT) not in sys.path:
 
 from ctxproof import __version__  # noqa: E402
 from ctxproof.config import load_config  # noqa: E402
+from ctxproof.depgraph import build_graph  # noqa: E402
+from ctxproof.gitio import list_repo_files  # noqa: E402
 from ctxproof.render import render  # noqa: E402
 from ctxproof.scanner import scan  # noqa: E402
 
@@ -232,12 +235,39 @@ def benchmark_scenario(workdir: Path, name: str, modules: int, changed: int) -> 
 
     config = load_config(root, env={})
 
-    def _scan():
-        return scan(root, config)
+    def _scan_no_cache():
+        return scan(root, config, use_cache=False)
 
-    core = _time_call(_scan, repeats=3)
+    cache_dir = workdir / f"cache-{name}"
+
+    tracemalloc.start()
+    core = _time_call(_scan_no_cache, repeats=3)
+    _, peak_bytes = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
     report = core.pop("_value")
     result["scan_core"] = core
+    result["peak_memory_mb"] = round(peak_bytes / (1024 * 1024), 2)
+
+    # Incremental cache comparison (cold prime + warm hit)
+    t_cold = time.perf_counter()
+    scan(root, config, use_cache=True, cache_dir=cache_dir)
+    cold_ms = round((time.perf_counter() - t_cold) * 1000.0, 2)
+    warm = _time_call(lambda: scan(root, config, use_cache=True, cache_dir=cache_dir), repeats=3)
+    warm_rep = warm.pop("_value")
+    cache_stats = warm_rep.analysis.get("cache", {})
+    result["incremental_cache"] = {
+        "cold_ms": cold_ms,
+        "warm_median_ms": warm["median_ms"],
+        "cache_hits": cache_stats.get("hits", 0),
+    }
+
+    repo_files = list_repo_files(root)
+    graph_timing = _time_call(lambda: build_graph(root, repo_files), repeats=2)
+    graph_obj = graph_timing.pop("_value")
+    graph_timing["nodes"] = len(graph_obj.nodes)
+    graph_timing["edges"] = len(graph_obj.edges)
+    result["graph_build"] = graph_timing
+
     result["findings"] = len(report.findings)
     result["risk_score"] = report.assessment()["score"]
     result["suppressed"] = len(report.suppressed)
@@ -322,6 +352,19 @@ def main(argv: list[str] | None = None) -> int:
             results["scenarios"].append(
                 benchmark_scenario(workdir, name, modules, changed)
             )
+        # Heavy complex-AST + binary blob scenario
+        heavy_root = workdir / "heavy_ast_binary"
+        build_repository(heavy_root, 120, 40)
+        complex_py = "\n".join(
+            f"async def fn_{i}(a: int, b: int = {i}, *, flag: bool = False) -> int:\n    return a + b\n"
+            for i in range(60)
+        )
+        (heavy_root / "pkg" / "mod_000.py").write_text(complex_py, encoding="utf-8")
+        (heavy_root / "blob.bin").write_bytes(b"\x00\x01\xff\x02" * 65536)
+        results["heavy_ast_binary"] = {
+            "scan_core": _time_call(lambda: scan(heavy_root, load_config(heavy_root, env={}), use_cache=False), repeats=3)["median_ms"],
+            "binary_bytes": 262144,
+        }
     finally:
         if args.keep:
             print(f"kept benchmark repositories at {workdir}")
@@ -354,6 +397,20 @@ def main(argv: list[str] | None = None) -> int:
             f"{scenario['evidence_create']['median_ms']:>18} "
             f"{scenario['evidence_verify']['median_ms']:>18}"
         )
+    print("")
+    print("Incremental cache, depgraph, and peak memory:")
+    for scenario in results["scenarios"]:
+        inc = scenario["incremental_cache"]
+        gr = scenario["graph_build"]
+        print(
+            f"  {scenario['name']}: no_cache={scenario['scan_core']['median_ms']}ms, "
+            f"warm_cache={inc['warm_median_ms']}ms (hits={inc['cache_hits']}), "
+            f"graph={gr['median_ms']}ms ({gr['nodes']}n/{gr['edges']}e), "
+            f"peak_mem={scenario['peak_memory_mb']}MB"
+        )
+    if "heavy_ast_binary" in results:
+        hb = results["heavy_ast_binary"]
+        print(f"  heavy_ast_binary: scan={hb['scan_core']}ms (262KB binary + 60 complex async AST funcs)")
     print("")
     print("Render time in ms (median) and output size in bytes:")
     for scenario in results["scenarios"]:

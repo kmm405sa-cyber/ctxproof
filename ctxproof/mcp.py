@@ -9,11 +9,21 @@ tracking, secret redaction, and optional trusted operator policies.
 from __future__ import annotations
 
 import json
+import os
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import IO, Any
 
 from . import __version__
+from .agent import (
+    AGENT_SCHEMA_VERSION,
+    ContractError,
+    VerificationResult,
+    load_contract,
+    render_agent,
+    verify_contract,
+)
 from .budgets import DEFAULT_BUDGET, ResourceLimitError, parse_json_bounded
 from .catalog import RULES, rules_in_display_order
 from .config import Config, ConfigError
@@ -24,12 +34,27 @@ from .evidence import (
     normalize_manifest_path,
     verify_manifest,
 )
-from .execsec import redact_secrets, secret_values_from_env
+from .execsec import (
+    ExecutionPolicy,
+    detect_sandbox_backends,
+    redact_secrets,
+    secret_values_from_env,
+)
 from .gitio import GitError, collect_changes, list_repo_files
 from .languages import capability_matrix
-from .policy import TrustedPolicy, evaluate_policy
-from .render import render
+from .paths import repo_path
+from .policy import (
+    PolicyError,
+    PolicyEvaluation,
+    TrustedPolicy,
+    enforce_config_ceiling,
+    ensure_policy_outside_repo,
+    evaluate_policy,
+    load_policy,
+)
+from .render import _md_text, render
 from .scanner import scan
+from .signing import SigningError
 from .textsafe import clean_inline
 
 SUPPORTED_PROTOCOL_VERSIONS: tuple[str, ...] = ("2025-06-18", "2025-03-26", "2024-11-05")
@@ -49,9 +74,12 @@ _MAX_PATH_LEN = 512
 
 _INSTRUCTIONS = (
     "ctxproof is an offline, read-only verification layer for code changes. "
-    "Use ctxproof_check to verify the current change, ctxproof_list_rules and "
+    "Use ctxproof_check to verify the current change, ctxproof_verify_contract to "
+    "passively verify an agent contract, ctxproof_list_rules and "
     "ctxproof_explain_rule to understand rules, ctxproof_impact to see affected "
-    "dependents, and ctxproof_evidence_status to inspect an evidence manifest. "
+    "dependents, ctxproof_evidence_status to inspect an evidence manifest, "
+    "ctxproof_sandbox_status to inspect execution sandbox capabilities, and "
+    "ctxproof_policy_status to inspect external trusted policy compliance. "
     "All tools are read-only and never execute repository code."
 )
 
@@ -181,6 +209,84 @@ _TOOL_DEFINITIONS: tuple[dict[str, Any], ...] = (
             "openWorldHint": False,
         },
     },
+    {
+        "name": "ctxproof_verify_contract",
+        "description": (
+            "Passively verify a ctxproof contract against the repository and change set "
+            "(run_checks is always disabled; never executes commands). Read-only."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "contract": {
+                    "type": "string",
+                    "description": "Repository-relative contract path (default: .ctxproof-contract.toml).",
+                },
+                "base": {
+                    "type": "string",
+                    "description": "Git ref to diff against from the merge-base (optional).",
+                },
+                "staged": {
+                    "type": "boolean",
+                    "description": "Verify only staged changes (optional; cannot be combined with base).",
+                },
+                "format": {
+                    "type": "string",
+                    "enum": ["json", "markdown", "text"],
+                    "description": "Output format (default: json).",
+                },
+            },
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "title": "Verify contract",
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+    },
+    {
+        "name": "ctxproof_sandbox_status",
+        "description": (
+            "Report available OS execution sandbox backends and default non-executing "
+            "ExecutionPolicy status. Read-only."
+        ),
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+        "annotations": {
+            "title": "Sandbox status",
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+    },
+    {
+        "name": "ctxproof_policy_status",
+        "description": (
+            "Evaluate an external trusted operator policy (outside the repository) or the "
+            "active server policy against repository configuration ceilings. Read-only."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "policy": {
+                    "type": "string",
+                    "description": (
+                        "Optional path to an external trusted policy TOML file outside the repository."
+                    ),
+                }
+            },
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "title": "Policy status",
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+    },
 )
 
 
@@ -222,6 +328,87 @@ def _validate_bounded_str(value: Any, *, field: str, max_len: int) -> str:
     if len(value) > max_len:
         raise _InvalidParams(f"{field} exceeds maximum length ({max_len} chars)")
     return value.strip()
+
+
+def _parse_diff_scope(args: dict[str, Any]) -> tuple[str | None, bool]:
+    base = args.get("base")
+    staged = args.get("staged", False)
+    if base is not None:
+        base = _validate_bounded_str(base, field="base", max_len=_MAX_BASE_LEN)
+    if not isinstance(staged, bool):
+        raise _InvalidParams("staged must be a boolean")
+    if base is not None and staged:
+        raise _InvalidParams("base and staged cannot be combined")
+    return base, staged
+
+
+def _resolve_contract_in_repo(root: Path, rel: str) -> Path:
+    candidate = repo_path(root, rel)
+    if candidate is None:
+        raise ContractError(f"contract path must be relative and inside the repository: {rel}")
+    return candidate
+
+
+def _resolve_external_policy_path(root: Path, raw_policy: str) -> Path:
+    if raw_policy.startswith(("//", "\\\\", "\\")):
+        raise PolicyError("policy path must not be a network or UNC path")
+    candidate = Path(raw_policy).expanduser()
+    if not candidate.is_absolute():
+        candidate = root / candidate
+    abs_pol = os.path.abspath(candidate)
+    for base_root in (os.path.abspath(root), os.path.realpath(root)):
+        try:
+            if os.path.commonpath([base_root, abs_pol]) == base_root:
+                raise PolicyError(
+                    "external --policy file must live outside the inspected repository root "
+                    "(repository-local files are untrusted input)"
+                )
+        except ValueError:
+            pass
+    ensure_policy_outside_repo(candidate, root)
+    return candidate
+
+
+def _render_contract_output(
+    result: VerificationResult,
+    fmt: str,
+    pol_eval: PolicyEvaluation | None,
+) -> str:
+    if fmt == "json":
+        payload: dict[str, object] = {
+            "tool": "ctxproof",
+            "version": __version__,
+            "schema": AGENT_SCHEMA_VERSION,
+            "result": result.to_dict(),
+        }
+        if pol_eval is not None:
+            payload["policy"] = pol_eval.to_dict()
+        return json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+
+    text = render_agent(result, fmt)
+    if pol_eval is not None:
+        status_label = "PASS" if pol_eval.passed else "FAIL"
+        if fmt == "markdown":
+            extra = [
+                "",
+                "## Policy",
+                "",
+                f"**Policy:** `{status_label}` \u00b7 **State:** `{result.effective_state}`",
+            ]
+            if pol_eval.violations:
+                extra.append("")
+                for viol in pol_eval.violations:
+                    extra.append(f"- `{clean_inline(viol.code)}`: {_md_text(viol.message)}")
+            text = text.rstrip() + "\n" + "\n".join(extra) + "\n"
+        else:
+            extra = [
+                f"  State      {result.effective_state}",
+                f"  Policy     {status_label}",
+            ]
+            for viol in pol_eval.violations:
+                extra.append(f"    - [{clean_inline(viol.code)}] {clean_inline(viol.message)}")
+            text = text.rstrip() + "\n" + "\n".join(extra) + "\n"
+    return text
 
 
 class McpServer:
@@ -293,7 +480,11 @@ class McpServer:
             }
         if method == "tools/call":
             return self._tools_call(request_id, message.get("params"))
-        return _error_response(request_id, METHOD_NOT_FOUND, f"method not found: {method}")
+        return _error_response(
+            request_id,
+            METHOD_NOT_FOUND,
+            self._safe_error_text(f"method not found: {method}"),
+        )
 
     def _initialize(self, request_id: Any, params: Any) -> dict[str, Any]:
         if params is not None and not isinstance(params, dict):
@@ -325,11 +516,15 @@ class McpServer:
         arguments = params.get("arguments")
         valid_names = {tool["name"] for tool in _TOOL_DEFINITIONS}
         if name not in valid_names:
-            return _error_response(request_id, INVALID_PARAMS, f"unknown tool: {name}")
+            return _error_response(
+                request_id,
+                INVALID_PARAMS,
+                self._safe_error_text(f"unknown tool: {name}"),
+            )
         try:
             result = self._call_tool(name, arguments)
         except _InvalidParams as exc:
-            return _error_response(request_id, INVALID_PARAMS, str(exc))
+            return _error_response(request_id, INVALID_PARAMS, self._safe_error_text(exc))
         except Exception as exc:  # pragma: no cover - defensive boundary
             return _error_response(
                 request_id, INTERNAL_ERROR, f"internal error ({type(exc).__name__})"
@@ -360,7 +555,7 @@ class McpServer:
             rule = RULES.get(rule_id.upper())
             if rule is None:
                 return _tool_result(
-                    f"unknown rule '{clean_inline(rule_id)}'; call ctxproof_list_rules for IDs",
+                    f"unknown rule '{self._safe_error_text(rule_id)}'; call ctxproof_list_rules for IDs",
                     is_error=True,
                 )
             text = "\n".join(
@@ -381,15 +576,8 @@ class McpServer:
             )
         if name == "ctxproof_check":
             args = _validate_arguments(arguments, {"base", "staged", "format"})
-            base = args.get("base")
-            staged = args.get("staged", False)
+            base, staged = _parse_diff_scope(args)
             fmt = args.get("format", "json")
-            if base is not None:
-                base = _validate_bounded_str(base, field="base", max_len=_MAX_BASE_LEN)
-            if not isinstance(staged, bool):
-                raise _InvalidParams("staged must be a boolean")
-            if base is not None and staged:
-                raise _InvalidParams("base and staged cannot be combined")
             if fmt not in ("json", "markdown", "text"):
                 raise _InvalidParams("format must be json, markdown or text")
             try:
@@ -400,22 +588,15 @@ class McpServer:
                     base=base,
                     policy=self.policy,
                 )
-            except (GitError, ConfigError) as exc:
+            except (GitError, ConfigError, PolicyError, ResourceLimitError) as exc:
                 return _tool_result(
                     f"scan failed: {self._safe_error_text(exc)}", is_error=True
                 )
             return _tool_result(render(report, fmt))
         if name == "ctxproof_impact":
             args = _validate_arguments(arguments, {"base", "staged", "format"})
-            base = args.get("base")
-            staged = args.get("staged", False)
+            base, staged = _parse_diff_scope(args)
             fmt = args.get("format", "json")
-            if base is not None:
-                base = _validate_bounded_str(base, field="base", max_len=_MAX_BASE_LEN)
-            if not isinstance(staged, bool):
-                raise _InvalidParams("staged must be a boolean")
-            if base is not None and staged:
-                raise _InvalidParams("base and staged cannot be combined")
             if fmt not in ("json", "text"):
                 raise _InvalidParams("format must be json or text")
             try:
@@ -432,7 +613,7 @@ class McpServer:
                     list_repo_files(self.root),
                     exclude=self.config.exclude,
                 )
-            except GitError as exc:
+            except (GitError, ResourceLimitError) as exc:
                 return _tool_result(
                     f"impact analysis failed: {self._safe_error_text(exc)}", is_error=True
                 )
@@ -461,12 +642,140 @@ class McpServer:
                 if self.policy and self.policy.active:
                     pol_eval = evaluate_policy(self.policy, evidence_status=status)
                     status["policy"] = pol_eval.to_dict()
-            except EvidenceError as exc:
+            except (EvidenceError, PolicyError, SigningError, GitError, ResourceLimitError) as exc:
                 return _tool_result(
                     f"evidence check failed: {self._safe_error_text(exc)}", is_error=True
                 )
             return _tool_result(json.dumps(status, indent=2, ensure_ascii=False) + "\n")
+        if name == "ctxproof_verify_contract":
+            return self._tool_verify_contract(arguments)
+        if name == "ctxproof_sandbox_status":
+            return self._tool_sandbox_status(arguments)
+        if name == "ctxproof_policy_status":
+            return self._tool_policy_status(arguments)
         raise _InvalidParams(f"unknown tool: {name}")  # pragma: no cover
+
+    def _tool_verify_contract(self, arguments: Any) -> dict[str, Any]:
+        args = _validate_arguments(arguments, {"contract", "base", "staged", "format"})
+        contract_rel = _validate_bounded_str(
+            args.get("contract", ".ctxproof-contract.toml"),
+            field="contract",
+            max_len=_MAX_PATH_LEN,
+        )
+        base, staged = _parse_diff_scope(args)
+        fmt = args.get("format", "json")
+        if fmt not in ("json", "markdown", "text"):
+            raise _InvalidParams("format must be json, markdown or text")
+        try:
+            contract_path = _resolve_contract_in_repo(self.root, contract_rel)
+            contract = load_contract(contract_path)
+            report = scan(
+                self.root,
+                self.config,
+                staged=staged,
+                base=base,
+                policy=self.policy,
+            )
+            # Strictly passive: MCP tools never execute contract commands.
+            result = verify_contract(
+                self.root,
+                contract,
+                report,
+                run_checks=False,
+                policy=self.policy,
+            )
+            pol_eval: PolicyEvaluation | None = None
+            if self.policy is not None and self.policy.active:
+                _, config_violations = enforce_config_ceiling(self.config, self.policy)
+                pol_eval = evaluate_policy(
+                    self.policy,
+                    config_violations=config_violations,
+                    report=report,
+                    verification=result,
+                )
+                if not pol_eval.passed:
+                    result = replace(result, verification_state="POLICY_VIOLATION")
+        except (ContractError, GitError, ConfigError, PolicyError, ResourceLimitError) as exc:
+            return _tool_result(
+                f"contract verification failed: {self._safe_error_text(exc)}",
+                is_error=True,
+            )
+        return _tool_result(_render_contract_output(result, fmt, pol_eval))
+
+    def _tool_sandbox_status(self, arguments: Any) -> dict[str, Any]:
+        _validate_arguments(arguments, set())
+        backends = detect_sandbox_backends()
+        default_policy = ExecutionPolicy(allow_execution=False)
+        isolated_backends = sorted(
+            backend_name
+            for backend_name, cap in backends.items()
+            if cap.available and cap.isolated
+        )
+        payload = {
+            "sandbox_backends": {
+                backend_name: cap.to_dict() for backend_name, cap in backends.items()
+            },
+            "isolated_available": bool(isolated_backends),
+            "isolated_backends": isolated_backends,
+            "default_execution_policy": {
+                "allow_execution": default_policy.allow_execution,
+                "require_sandbox": default_policy.require_sandbox,
+                "preferred_sandbox": default_policy.preferred_sandbox,
+                "timeout_seconds": default_policy.timeout_seconds,
+                "max_output_bytes": default_policy.max_output_bytes,
+                "allowed_command_prefixes": [
+                    list(prefix) for prefix in default_policy.allowed_command_prefixes
+                ],
+                "env_allowlist": sorted(default_policy.env_allowlist),
+                "allow_network_in_sandbox": default_policy.allow_network_in_sandbox,
+            },
+            "mcp_execution_permitted": False,
+        }
+        return _tool_result(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+
+    def _tool_policy_status(self, arguments: Any) -> dict[str, Any]:
+        args = _validate_arguments(arguments, {"policy"})
+        raw_policy = args.get("policy")
+        policy_str: str | None = None
+        if raw_policy is not None:
+            policy_str = _validate_bounded_str(raw_policy, field="policy", max_len=_MAX_PATH_LEN)
+        try:
+            if policy_str is not None:
+                policy_path = _resolve_external_policy_path(self.root, policy_str)
+                pol: TrustedPolicy | None = load_policy(
+                    policy_path,
+                    repo_root=self.root,
+                    trust_store=self.trust_store,
+                )
+            else:
+                pol = self.policy
+                if pol is not None and pol.source_path is not None:
+                    ensure_policy_outside_repo(pol.source_path, self.root)
+
+            if pol is None or not pol.active:
+                payload = {
+                    "active": False,
+                    "policy_id": None,
+                    "policy_digest": None,
+                    "compliant": True,
+                    "violations": [],
+                }
+                return _tool_result(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+
+            _, violations = enforce_config_ceiling(self.config, pol)
+            payload = {
+                "active": True,
+                "policy_id": pol.id,
+                "policy_digest": pol.policy_digest(),
+                "compliant": not violations,
+                "violations": [v.to_dict() for v in violations],
+            }
+            return _tool_result(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+        except (PolicyError, ConfigError, SigningError, ResourceLimitError) as exc:
+            return _tool_result(
+                f"policy check failed: {self._safe_error_text(exc)}",
+                is_error=True,
+            )
 
 
 def _read_bounded_line(stdin: IO[str], limit: int) -> tuple[str | None, bool]:

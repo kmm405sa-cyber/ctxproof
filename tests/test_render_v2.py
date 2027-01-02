@@ -7,6 +7,8 @@ import unittest
 import xml.etree.ElementTree as ET
 
 from ctxproof import __version__
+from ctxproof.budgets import ResourceBudget
+from ctxproof.config import Config
 from ctxproof.model import (
     ChangeSet,
     FileChange,
@@ -17,6 +19,7 @@ from ctxproof.model import (
 )
 from ctxproof.render import (
     render,
+    render_github_annotations,
     render_html,
     render_json,
     render_junit,
@@ -24,6 +27,8 @@ from ctxproof.render import (
     render_sarif,
     render_text,
 )
+from ctxproof.scanner import scan
+from tests.helpers import GitRepo
 
 
 def _report(
@@ -303,6 +308,249 @@ class JunitRendererTests(unittest.TestCase):
         self.assertEqual(render(report, "html"), render_html(report))
         self.assertEqual(render(report, "junit"), render_junit(report))
         self.assertIn(f"v{__version__}", render_html(report))
+
+
+class ExplainabilityAndLimitationsTests(unittest.TestCase):
+    def test_scan_populates_capabilities_limitations_and_explanations(self) -> None:
+        with GitRepo(
+            {
+                "src/app.py": "def run():\n    return 1\n",
+                "web/handler.ts": "export function handle() { return 1; }\n",
+                "data/settings.custom": "key=value\n",
+            }
+        ) as repo:
+            repo.write(
+                "src/app.py",
+                "def run(payload):\n    return eval(payload)\n",
+            )
+            repo.write(
+                "web/handler.ts",
+                "export function handle() { try { work(); } catch (e) {} return 1; }\n",
+            )
+            repo.write("data/settings.custom", "key=changed\n")
+            report = scan(repo.root)
+
+        analysis = report.analysis
+        caps = analysis["analyzer_capabilities"]
+        self.assertIsInstance(caps["tree_sitter_available"], bool)
+        self.assertGreaterEqual(caps["supported_parsers"], 16)
+        self.assertIn("python", caps["parser_levels"]["ast-aware"])
+        self.assertIn("typescript", caps["parser_levels"]["syntax-aware"])
+
+        by_path = {entry["path"]: entry for entry in caps["changed_files"]}
+        self.assertEqual(by_path["src/app.py"]["capability_level"], "ast-aware")
+        self.assertEqual(by_path["src/app.py"]["parser_backend"], "python-stdlib-ast")
+        self.assertEqual(by_path["web/handler.ts"]["capability_level"], "syntax-aware")
+        self.assertEqual(by_path["web/handler.ts"]["parser_backend"], "ctxproof-lexer-v1")
+        self.assertEqual(by_path["web/handler.ts"]["registered_language"], "TypeScript")
+        self.assertEqual(by_path["data/settings.custom"]["capability_level"], "unsupported")
+        self.assertEqual(by_path["data/settings.custom"]["parser_backend"], "none")
+        self.assertEqual(
+            caps["changed_by_level"],
+            {"ast-aware": 1, "syntax-aware": 1, "unsupported": 1},
+        )
+
+        limitations = analysis["verification_limitations"]
+        self.assertIsInstance(limitations, list)
+        joined = "\n".join(limitations)
+        self.assertIn("1 changed file(s) have unregistered extensions", joined)
+        self.assertIn("Non-Python changed files (1)", joined)
+        self.assertIn("without external compilation or typechecking", joined)
+        self.assertIn("Passive static checks only", joined)
+
+        explanations = analysis["finding_explanations"]
+        self.assertEqual(len(explanations), len(report.findings))
+        required_keys = {
+            "rule",
+            "fingerprint",
+            "severity",
+            "confidence",
+            "category",
+            "evidence_source",
+            "remediation",
+        }
+        for finding, explanation in zip(report.findings, explanations):
+            self.assertTrue(required_keys.issubset(set(explanation)))
+            self.assertEqual(explanation["rule"], finding.rule)
+            self.assertEqual(explanation["fingerprint"], finding.fingerprint)
+            self.assertEqual(explanation["severity"], finding.severity)
+            self.assertEqual(explanation["confidence"], finding.confidence)
+            self.assertEqual(explanation["category"], finding.category)
+            self.assertEqual(explanation["remediation"], finding.fix)
+            self.assertEqual(
+                set(finding.to_dict()),
+                {
+                    "rule",
+                    "severity",
+                    "category",
+                    "title",
+                    "file",
+                    "line",
+                    "message",
+                    "fix",
+                    "confidence",
+                    "fingerprint",
+                },
+            )
+
+        by_rule = {item["rule"]: item for item in explanations}
+        self.assertEqual(by_rule["SEC001"]["evidence_source"], "python-stdlib-ast")
+        self.assertEqual(by_rule["AST003"]["evidence_source"], "syntax-aware-lexer")
+        self.assertEqual(by_rule["TST001"]["evidence_source"], "test-naming-convention")
+        self.assertEqual(by_rule["DOC003"]["evidence_source"], "changeset-paths")
+
+        payload = json.loads(render_json(report))
+        self.assertEqual(payload["analysis"]["finding_explanations"], explanations)
+        self.assertEqual(payload["analysis"]["verification_limitations"], limitations)
+        self.assertEqual(payload["analysis"]["analyzer_capabilities"], caps)
+
+    def test_verification_limitations_when_resource_budget_hit(self) -> None:
+        with GitRepo({"src/app.py": "x = 1\n"}) as repo:
+            repo.write("src/app.py", "def run():\n    return " + ("1 + " * 40) + "1\n")
+            report = scan(repo.root, budget=ResourceBudget(max_file_bytes=20))
+        self.assertFalse(report.analysis["coverage"]["coverage_complete"])
+        limitations = "\n".join(report.analysis["verification_limitations"])
+        self.assertIn("Coverage incomplete", limitations)
+
+    def test_finding_explanations_preserve_same_fingerprint_across_lines(self) -> None:
+        with GitRepo({"src/app.py": "x = 1\n"}) as repo:
+            repo.write(
+                "src/app.py",
+                "x = 1\n# TODO\ny = 2\nz = 3\n# TODO\n",
+            )
+            report = scan(repo.root, Config(ignore=("TST001", "DOC003", "REPO001")))
+        qlt2 = [f for f in report.findings if f.rule == "QLT002"]
+        self.assertEqual(len(qlt2), 2)
+        self.assertEqual(qlt2[0].fingerprint, qlt2[1].fingerprint)
+        explanations = [
+            e for e in report.analysis["finding_explanations"] if e["rule"] == "QLT002"
+        ]
+        self.assertEqual(len(explanations), 2)
+        self.assertEqual([e["line"] for e in explanations], [2, 5])
+
+    def test_markdown_and_html_render_capabilities_and_limitations_with_xss_safety(self) -> None:
+        evil_caps = {
+            "tree_sitter_available": False,
+            "supported_parsers": 16,
+            "changed_by_level": {"syntax-aware": 1},
+            "changed_files": [
+                {
+                    "path": 'src/"><script>alert(1)</script>|pipe.ts',
+                    "detected_language": "typescript",
+                    "registered_language": "TypeScript<img src=x onerror=alert(2)>",
+                    "capability_level": "syntax-aware",
+                    "parser_backend": "ctxproof-lexer-v1",
+                }
+            ],
+        }
+        evil_limits = [
+            '<script>alert(3)</script> & <svg onload=alert(4)> | pipe \x1b[31m',
+            "Passive static checks only.",
+        ]
+        report = _report(
+            [ERROR],
+            analysis={
+                "analyzer_capabilities": evil_caps,
+                "verification_limitations": evil_limits,
+            },
+        )
+
+        md = render_markdown(report)
+        self.assertIn("## Analyzer capabilities", md)
+        self.assertIn("## Verification limitations", md)
+        self.assertNotIn("\x1b", md)
+        self.assertIn("&lt;script&gt;alert(3)&lt;/script&gt;", md)
+        self.assertIn("\\| pipe", md)
+
+        html_out = render_html(report)
+        self.assertEqual(html_out, render_html(report))
+        self.assertIn("<h2>Analyzer capabilities</h2>", html_out)
+        self.assertIn("<h2>Verification limitations</h2>", html_out)
+        lowered = html_out.lower()
+        self.assertNotIn("<script", lowered)
+        self.assertNotIn("<img", lowered)
+        self.assertNotIn("<svg", lowered)
+        self.assertNotIn("javascript:", lowered)
+        self.assertNotIn("http://", html_out)
+        self.assertNotIn("https://", html_out)
+        self.assertNotIn("\x1b", html_out)
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", html_out)
+        self.assertIn("&lt;img src=x onerror=alert(2)&gt;", html_out)
+        self.assertIn("&lt;script&gt;alert(3)&lt;/script&gt;", html_out)
+
+
+class GithubAnnotationsTests(unittest.TestCase):
+    def test_github_annotations_severities_locations_and_clean_report(self) -> None:
+        self.assertEqual(render_github_annotations(_report([])), "")
+        report = _report([ERROR, WARNING, INFO])
+        output = render_github_annotations(report)
+        self.assertEqual(render(report, "github"), output)
+        lines = output.splitlines()
+        self.assertEqual(len(lines), 3)
+        self.assertTrue(
+            lines[0].startswith(
+                "::error file=src/config.py,line=14,title=SP001%3A Hardcoded secret in added line::"
+            )
+        )
+        self.assertTrue(
+            lines[1].startswith(
+                "::warning file=src/billing.py,title=TST001%3A Source changed without matching test::"
+            )
+        )
+        self.assertNotIn(",line=", lines[1])
+        self.assertTrue(
+            lines[2].startswith(
+                "::notice title=DOC003%3A Code changed without documentation update::"
+            )
+        )
+        self.assertNotIn("file=", lines[2])
+
+    def test_github_annotations_escaping_and_command_injection_safety(self) -> None:
+        evil = Finding(
+            rule="SP001",
+            message="100% failed\r\nsecond line\n::error::spoofed\x1b[31m\u202e",
+            file="src/dir:a,b%2/mod.py",
+            line=9,
+        )
+        output = render_github_annotations(_report([evil]))
+        lines = output.splitlines()
+        self.assertEqual(len(lines), 1)
+        line = lines[0]
+        self.assertIn("file=src/dir%3Aa%2Cb%252/mod.py,", line)
+        self.assertIn("line=9,", line)
+        self.assertIn("title=SP001%3A Hardcoded secret in added line::", line)
+        self.assertIn(
+            "100%25 failed%0D%0Asecond line%0A::error::spoofed[31m",
+            line,
+        )
+        self.assertNotIn("%250A", line)
+        self.assertNotIn("%250D", line)
+        self.assertNotIn("%253A", line)
+        self.assertNotIn("\x1b", line)
+        self.assertNotIn("\u202e", line)
+
+    def test_github_annotations_include_policy_and_rule_failures(self) -> None:
+        report = _report(
+            [],
+            analysis={
+                "rules_failed": [{"rule": "AST001", "error": "boom\nline2"}],
+                "policy": {
+                    "external_policy_applied": True,
+                    "passed": False,
+                    "violations": [{"code": "POL_FAIL", "message": "100% blocked\nreason"}],
+                },
+            },
+        )
+        lines = render_github_annotations(report).splitlines()
+        self.assertEqual(len(lines), 2)
+        self.assertEqual(
+            lines[0],
+            "::warning title=AST001%3A rule execution failure::boom%0Aline2",
+        )
+        self.assertEqual(
+            lines[1],
+            "::error title=policy%3A POL_FAIL::100%25 blocked%0Areason",
+        )
 
 
 if __name__ == "__main__":

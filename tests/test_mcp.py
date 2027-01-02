@@ -10,9 +10,11 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from ctxproof import __version__
 from ctxproof.catalog import RULES
+from ctxproof.config import Config
 from ctxproof.mcp import (
     INVALID_PARAMS,
     INVALID_REQUEST,
@@ -24,6 +26,7 @@ from ctxproof.mcp import (
     McpServer,
     serve_stdio,
 )
+from ctxproof.policy import load_policy
 from tests.helpers import GitRepo, invoke
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -162,6 +165,33 @@ class McpProtocolTests(unittest.TestCase):
             payload = json.loads(line)
             self.assertEqual(payload["jsonrpc"], "2.0")
 
+    def test_oversized_messages_and_depth_bounds(self) -> None:
+        server = McpServer(self._repo.root)
+        oversized = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping", "pad": "x" * 600})
+        deep = '{"jsonrpc":"2.0","id":2,"method":"ping","params":' + ("{\"a\":" * 70) + "1" + ("}" * 70) + "}"
+        out = io.StringIO()
+        serve_stdio(
+            server,
+            io.StringIO(
+                oversized
+                + "\n"
+                + deep
+                + "\n"
+                + json.dumps({"jsonrpc": "2.0", "id": 3, "method": "ping"})
+                + "\n"
+            ),
+            out,
+            max_message_bytes=512,
+        )
+        responses = [json.loads(line) for line in out.getvalue().splitlines()]
+        self.assertEqual(len(responses), 3)
+        self.assertEqual(responses[0]["error"]["code"], INVALID_REQUEST)
+        self.assertIn("byte limit", responses[0]["error"]["message"])
+        self.assertEqual(responses[1]["error"]["code"], PARSE_ERROR)
+        self.assertIn("nesting depth", responses[1]["error"]["message"])
+        self.assertEqual(responses[2]["id"], 3)
+        self.assertEqual(responses[2]["result"], {})
+
 
 class McpToolTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -196,11 +226,15 @@ class McpToolTests(unittest.TestCase):
                 "ctxproof_impact",
                 "ctxproof_evidence_status",
                 "ctxproof_languages",
+                "ctxproof_verify_contract",
+                "ctxproof_sandbox_status",
+                "ctxproof_policy_status",
             ],
         )
         for tool in tools:
             self.assertEqual(tool["annotations"]["readOnlyHint"], True)
             self.assertEqual(tool["annotations"]["destructiveHint"], False)
+            self.assertEqual(tool["annotations"]["idempotentHint"], True)
             self.assertEqual(tool["annotations"]["openWorldHint"], False)
             self.assertEqual(tool["inputSchema"]["type"], "object")
             self.assertEqual(tool["inputSchema"]["additionalProperties"], False)
@@ -221,8 +255,10 @@ class McpToolTests(unittest.TestCase):
         missing = self.call("ctxproof_explain_rule", {"rule_id": "NOPE"})
         self.assertTrue(missing["isError"])
         self.assertIn("unknown rule", missing["content"][0]["text"])
-        bad = self.server.handle_message(_call(99, "ctxproof_explain_rule", {"rule_id": ""}))
-        self.assertEqual(bad["error"]["code"], INVALID_PARAMS)
+        for bad_rule_args in ({"rule_id": ""}, {"rule_id": "R" * 33}, {"rule_id": "SP001\n"}):
+            with self.subTest(bad_rule_args=bad_rule_args):
+                bad = self.server.handle_message(_call(99, "ctxproof_explain_rule", bad_rule_args))
+                self.assertEqual(bad["error"]["code"], INVALID_PARAMS)
 
         languages = self.call("ctxproof_languages")
         matrix = json.loads(languages["content"][0]["text"])
@@ -250,6 +286,8 @@ class McpToolTests(unittest.TestCase):
             {"format": "sarif"},
             {"base": "main", "staged": True},
             {"base": ""},
+            {"base": "x" * 257},
+            {"base": "main\nHEAD"},
             {"staged": "yes"},
             {"unknown": True},
         ):
@@ -310,6 +348,271 @@ class McpToolTests(unittest.TestCase):
         # MCP itself never wrote anything: only the CLI-created manifest exists.
         self.assertTrue((self.repo.root / ".ctxproof" / "evidence.json").is_file())
 
+    def test_verify_contract_tool_passive_and_formats(self) -> None:
+        missing = self.call("ctxproof_verify_contract")
+        self.assertTrue(missing["isError"])
+        self.assertIn("contract verification failed", missing["content"][0]["text"])
+
+        for bad_contract_path in ("../outside.toml", "/etc/passwd", "CON", "\\\\server\\share\\c.toml"):
+            with self.subTest(bad_contract_path=bad_contract_path):
+                bad_path_res = self.call("ctxproof_verify_contract", {"contract": bad_contract_path})
+                self.assertTrue(bad_path_res["isError"])
+                self.assertIn("contract verification failed", bad_path_res["content"][0]["text"])
+
+        self.repo.write("src/app.py", "def run():\n    return 2\n\ndef added():\n    return 3\n")
+        cmd_literal = json.dumps(
+            [sys.executable, "-c", "from pathlib import Path; Path('executed.txt').write_text('x')"]
+        )
+        self.repo.write(
+            ".ctxproof-contract.toml",
+            'schema = 1\n[task]\nid = "mcp-verify"\ntitle = "Passive check"\n'
+            '[[claims]]\nid = "C1"\nstatement = "added is defined"\nkind = "symbol_defined"\n'
+            'path = "src/app.py"\nsymbol = "added"\n'
+            '[[claims]]\nid = "C2"\nstatement = "tests pass"\nkind = "test_passes"\n'
+            f"command = {cmd_literal}\n",
+        )
+
+        with mock.patch(
+            "ctxproof.agent.run_and_collect_test_evidence",
+            side_effect=AssertionError("MCP must never execute contract commands"),
+        ), mock.patch(
+            "ctxproof.execsec.execute_command",
+            side_effect=AssertionError("MCP must never spawn subprocesses"),
+        ):
+            res = self.call("ctxproof_verify_contract")
+            self.assertFalse(res["isError"])
+            payload = json.loads(res["content"][0]["text"])
+            self.assertEqual(payload["schema"], 1)
+            result = payload["result"]
+            self.assertEqual(result["contract"]["id"], "mcp-verify")
+            self.assertEqual(result["verdict"], "unverified")
+            self.assertEqual(result["verification_state"], "INCONCLUSIVE")
+            self.assertNotIn("policy", payload)
+            claims = {claim["id"]: claim for claim in result["claims"]}
+            self.assertEqual(claims["C1"]["status"], "verified")
+            self.assertEqual(claims["C2"]["status"], "unverified")
+            self.assertFalse(claims["C2"]["evidence"]["executed"])
+            self.assertEqual(claims["C2"]["evidence"]["report_source"], "none")
+            self.assertFalse((self.repo.root / "executed.txt").exists())
+
+            md_res = self.call("ctxproof_verify_contract", {"format": "markdown"})
+            self.assertFalse(md_res["isError"])
+            self.assertIn("# ctxproof agent verification", md_res["content"][0]["text"])
+            self.assertIn("**Verdict:** `UNVERIFIED`", md_res["content"][0]["text"])
+
+            txt_res = self.call("ctxproof_verify_contract", {"format": "text"})
+            self.assertFalse(txt_res["isError"])
+            self.assertIn("agent verification", txt_res["content"][0]["text"])
+            self.assertIn("UNVERIFIED", txt_res["content"][0]["text"])
+
+        # Passive-only contract reaches VERIFIED state; staged scope works too.
+        self.repo.write(
+            "contracts/passive.toml",
+            'schema = 1\n[task]\nid = "passive-only"\n'
+            '[[claims]]\nid = "C1"\nstatement = "app changed"\nkind = "file_changed"\npath = "src/app.py"\n',
+        )
+        self.repo.stage()
+        staged_res = self.call(
+            "ctxproof_verify_contract",
+            {"contract": "contracts/passive.toml", "staged": True},
+        )
+        self.assertFalse(staged_res["isError"])
+        staged_payload = json.loads(staged_res["content"][0]["text"])
+        self.assertEqual(staged_payload["result"]["verdict"], "verified")
+        self.assertEqual(staged_payload["result"]["verification_state"], "VERIFIED")
+
+        for arguments in (
+            {"format": "sarif"},
+            {"base": "main", "staged": True},
+            {"base": ""},
+            {"base": "b" * 257},
+            {"staged": "true"},
+            {"contract": ""},
+            {"contract": "c" * 513},
+            {"contract": "bad\x00contract.toml"},
+            {"run_checks": True},
+        ):
+            with self.subTest(arguments=arguments):
+                bad = self.server.handle_message(_call(70, "ctxproof_verify_contract", arguments))
+                self.assertEqual(bad["error"]["code"], INVALID_PARAMS)
+
+    def test_verify_contract_enforces_active_policy(self) -> None:
+        self.repo.write("src/app.py", "def run():\n    return 2\n")
+        self.repo.write("secrets/key.txt", "changed\n")
+        self.repo.write(
+            ".ctxproof-contract.toml",
+            'schema = 1\n[task]\nid = "pol-task"\n'
+            '[[claims]]\nid = "C1"\nstatement = "app exists"\nkind = "file_exists"\npath = "src/app.py"\n',
+        )
+        with tempfile.TemporaryDirectory(prefix="ctxproof-mcp-pol-") as ext:
+            pol_path = Path(ext) / "strict-policy.toml"
+            pol_path.write_text(
+                'schema = 1\n[policy]\nid = "strict-mcp"\n'
+                'required_rules = ["SP001"]\n'
+                'forbidden_paths = ["secrets/*"]\n'
+                "require_structured_tests = true\n",
+                encoding="utf-8",
+            )
+            policy = load_policy(pol_path, repo_root=self.repo.root)
+            weak_cfg = Config(ignore=("SP001",))
+            pol_server = McpServer(self.repo.root, config=weak_cfg, policy=policy)
+            pol_server.handle_message({"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+
+            res = pol_server.handle_message(_call(2, "ctxproof_verify_contract"))["result"]
+            self.assertFalse(res["isError"])
+            payload = json.loads(res["content"][0]["text"])
+            self.assertEqual(payload["result"]["verdict"], "verified")
+            self.assertEqual(payload["result"]["verification_state"], "POLICY_VIOLATION")
+            self.assertTrue(payload["policy"]["external_policy_applied"])
+            self.assertFalse(payload["policy"]["passed"])
+            codes = {v["code"] for v in payload["policy"]["violations"]}
+            self.assertIn("POL_IGNORED_REQUIRED_RULE", codes)
+            self.assertIn("POL_FORBIDDEN_PATH", codes)
+            self.assertIn("POL_MISSING_TEST_EVIDENCE", codes)
+
+            md_res = pol_server.handle_message(
+                _call(3, "ctxproof_verify_contract", {"format": "markdown"})
+            )["result"]
+            self.assertIn("## Policy", md_res["content"][0]["text"])
+            self.assertIn("POLICY_VIOLATION", md_res["content"][0]["text"])
+
+            txt_res = pol_server.handle_message(
+                _call(4, "ctxproof_verify_contract", {"format": "text"})
+            )["result"]
+            self.assertIn("Policy     FAIL", txt_res["content"][0]["text"])
+
+            # Compliant policy reports passed=True and keeps VERIFIED state.
+            ok_path = Path(ext) / "ok-policy.toml"
+            ok_path.write_text('schema = 1\n[policy]\nid = "ok-mcp"\n', encoding="utf-8")
+            ok_policy = load_policy(ok_path, repo_root=self.repo.root)
+            ok_server = McpServer(self.repo.root, policy=ok_policy)
+            ok_server.handle_message({"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+            ok_res = ok_server.handle_message(_call(2, "ctxproof_verify_contract"))["result"]
+            ok_payload = json.loads(ok_res["content"][0]["text"])
+            self.assertEqual(ok_payload["result"]["verification_state"], "VERIFIED")
+            self.assertTrue(ok_payload["policy"]["passed"])
+            self.assertEqual(ok_payload["policy"]["violations"], [])
+
+    def test_sandbox_status_tool(self) -> None:
+        res = self.call("ctxproof_sandbox_status")
+        self.assertFalse(res["isError"])
+        payload = json.loads(res["content"][0]["text"])
+        self.assertIn("bwrap", payload["sandbox_backends"])
+        self.assertIn("firejail", payload["sandbox_backends"])
+        self.assertIn("restricted-direct", payload["sandbox_backends"])
+        self.assertFalse(payload["sandbox_backends"]["restricted-direct"]["isolated"])
+        self.assertFalse(payload["default_execution_policy"]["allow_execution"])
+        self.assertFalse(payload["mcp_execution_permitted"])
+
+        bad = self.server.handle_message(_call(80, "ctxproof_sandbox_status", {"extra": 1}))
+        self.assertEqual(bad["error"]["code"], INVALID_PARAMS)
+
+    def test_policy_status_tool(self) -> None:
+        inactive = self.call("ctxproof_policy_status")
+        self.assertFalse(inactive["isError"])
+        inactive_payload = json.loads(inactive["content"][0]["text"])
+        self.assertFalse(inactive_payload["active"])
+        self.assertIsNone(inactive_payload["policy_id"])
+        self.assertIsNone(inactive_payload["policy_digest"])
+        self.assertTrue(inactive_payload["compliant"])
+        self.assertEqual(inactive_payload["violations"], [])
+
+        # In-repo policies must always be rejected (both relative and absolute paths).
+        self.repo.write("policy.toml", 'schema = 1\n[policy]\nid = "in-repo"\n')
+        for bad_pol in ("policy.toml", str(self.repo.root / "policy.toml"), "\\\\server\\share\\p.toml"):
+            with self.subTest(bad_pol=bad_pol):
+                rejected = self.call("ctxproof_policy_status", {"policy": bad_pol})
+                self.assertTrue(rejected["isError"])
+                self.assertIn("policy check failed", rejected["content"][0]["text"])
+
+        with tempfile.TemporaryDirectory(prefix="ctxproof-mcp-extpol-") as ext:
+            ext_pol = Path(ext) / "org-policy.toml"
+            ext_pol.write_text(
+                'schema = 1\n[policy]\nid = "org-gate"\nfail_on = "error"\n'
+                'required_rules = ["SP001"]\nmax_files = 15\n',
+                encoding="utf-8",
+            )
+            ok_res = self.call("ctxproof_policy_status", {"policy": str(ext_pol)})
+            self.assertFalse(ok_res["isError"])
+            ok_payload = json.loads(ok_res["content"][0]["text"])
+            self.assertTrue(ok_payload["active"])
+            self.assertEqual(ok_payload["policy_id"], "org-gate")
+            self.assertEqual(len(ok_payload["policy_digest"]), 64)
+            self.assertTrue(ok_payload["compliant"])
+            self.assertEqual(ok_payload["violations"], [])
+
+            loaded = load_policy(ext_pol, repo_root=self.repo.root)
+            weak_server = McpServer(
+                self.repo.root,
+                config=Config(ignore=("SP001",), max_files=100, fail_on="never"),
+                policy=loaded,
+            )
+            weak_server.handle_message({"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+            weak_res = weak_server.handle_message(_call(2, "ctxproof_policy_status"))["result"]
+            self.assertFalse(weak_res["isError"])
+            weak_payload = json.loads(weak_res["content"][0]["text"])
+            self.assertTrue(weak_payload["active"])
+            self.assertFalse(weak_payload["compliant"])
+            self.assertEqual(
+                {v["code"] for v in weak_payload["violations"]},
+                {"POL_IGNORED_REQUIRED_RULE", "POL_WEAKENED_MAX_FILES", "POL_WEAKENED_FAIL_ON"},
+            )
+
+        for invalid_args in (
+            {"policy": ""},
+            {"policy": 42},
+            {"policy": "p" * 513},
+            {"policy": "bad\npath.toml"},
+            {"unknown": True},
+        ):
+            with self.subTest(invalid_args=invalid_args):
+                bad = self.server.handle_message(_call(85, "ctxproof_policy_status", invalid_args))
+                self.assertEqual(bad["error"]["code"], INVALID_PARAMS)
+
+    def test_error_secret_redaction(self) -> None:
+        env_secret = "MCP_ENV_SECRET_VALUE_987654"
+        gh_tok = "ghp_" + "9fK2mQ7xR4tV8wZ1nC6bH3jL5sD0pY2aE7uG"
+        with mock.patch.dict(os.environ, {"MCP_TEST_API_TOKEN": env_secret}):
+            secret_server = McpServer(self.repo.root)
+        secret_server.handle_message({"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+
+        check_tok = secret_server.handle_message(
+            _call(2, "ctxproof_check", {"base": gh_tok})
+        )["result"]
+        self.assertTrue(check_tok["isError"])
+        self.assertNotIn(gh_tok, check_tok["content"][0]["text"])
+        self.assertIn("[REDACTED]", check_tok["content"][0]["text"])
+
+        check_env = secret_server.handle_message(
+            _call(3, "ctxproof_check", {"base": env_secret})
+        )["result"]
+        self.assertTrue(check_env["isError"])
+        self.assertNotIn(env_secret, check_env["content"][0]["text"])
+        self.assertIn("[REDACTED]", check_env["content"][0]["text"])
+
+        contract_err = secret_server.handle_message(
+            _call(4, "ctxproof_verify_contract", {"contract": f"missing-{gh_tok}.toml"})
+        )["result"]
+        self.assertTrue(contract_err["isError"])
+        self.assertNotIn(gh_tok, contract_err["content"][0]["text"])
+        self.assertIn("[REDACTED]", contract_err["content"][0]["text"])
+
+        with tempfile.TemporaryDirectory(prefix="ctxproof-mcp-sec-") as ext:
+            missing_pol = Path(ext) / f"missing_{env_secret}.toml"
+            pol_err = secret_server.handle_message(
+                _call(5, "ctxproof_policy_status", {"policy": str(missing_pol)})
+            )["result"]
+            self.assertTrue(pol_err["isError"])
+            self.assertNotIn(env_secret, pol_err["content"][0]["text"])
+            self.assertIn("[REDACTED]", pol_err["content"][0]["text"])
+
+        param_err = secret_server.handle_message(
+            _call(6, "ctxproof_policy_status", {gh_tok: 1})
+        )
+        self.assertEqual(param_err["error"]["code"], INVALID_PARAMS)
+        self.assertNotIn(gh_tok, param_err["error"]["message"])
+        self.assertIn("[REDACTED]", param_err["error"]["message"])
+
 
 class McpCliAndSubprocessTests(unittest.TestCase):
     def test_mcp_requires_git_repository(self) -> None:
@@ -338,6 +641,8 @@ class McpCliAndSubprocessTests(unittest.TestCase):
                 _call(3, "ctxproof_list_rules"),
                 _call(4, "ctxproof_check", {"format": "json"}),
                 _call(5, "ctxproof_impact", {"format": "json"}),
+                _call(6, "ctxproof_sandbox_status"),
+                _call(7, "ctxproof_policy_status"),
             ]
             env = dict(os.environ)
             env["PYTHONPATH"] = str(PROJECT_ROOT) + os.pathsep + env.get("PYTHONPATH", "")
@@ -354,15 +659,19 @@ class McpCliAndSubprocessTests(unittest.TestCase):
             )
             self.assertEqual(proc.returncode, 0, proc.stderr)
             lines = proc.stdout.splitlines()
-            self.assertEqual(len(lines), 5, proc.stderr)
+            self.assertEqual(len(lines), 7, proc.stderr)
             responses = [json.loads(line) for line in lines]
-            self.assertEqual([item["id"] for item in responses], [1, 2, 3, 4, 5])
+            self.assertEqual([item["id"] for item in responses], [1, 2, 3, 4, 5, 6, 7])
             self.assertEqual(responses[0]["result"]["protocolVersion"], "2025-06-18")
-            self.assertEqual(len(responses[1]["result"]["tools"]), 6)
+            self.assertEqual(len(responses[1]["result"]["tools"]), 9)
             check_payload = json.loads(responses[3]["result"]["content"][0]["text"])
             self.assertEqual(check_payload["diff"]["mode"], "worktree")
             impact_payload = json.loads(responses[4]["result"]["content"][0]["text"])
             self.assertEqual(impact_payload["changed"], ["src/app.py"])
+            sandbox_payload = json.loads(responses[5]["result"]["content"][0]["text"])
+            self.assertFalse(sandbox_payload["default_execution_policy"]["allow_execution"])
+            policy_payload = json.loads(responses[6]["result"]["content"][0]["text"])
+            self.assertFalse(policy_payload["active"])
 
 
 if __name__ == "__main__":

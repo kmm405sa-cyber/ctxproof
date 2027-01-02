@@ -8,6 +8,8 @@ import os
 import platform
 import subprocess
 import sys
+import tomllib
+import traceback
 from dataclasses import replace
 from pathlib import Path
 
@@ -19,7 +21,8 @@ from .agent import (
     render_agent,
     verify_contract,
 )
-from .budgets import ResourceLimitError
+from .archives import ArchiveSecurityError
+from .budgets import DEFAULT_BUDGET, ResourceLimitError
 from .catalog import RULES, SEVERITY_LABEL, rule_metadata, rules_in_display_order
 from .config import (
     CONFIG_FILENAME,
@@ -34,14 +37,21 @@ from .evidence import (
     EvidenceError,
     build_manifest,
     compute_state,
+    export_evidence_bundle,
     load_manifest,
     normalize_manifest_path,
     render_evidence_status,
     resolve_manifest_file,
+    verify_bundle,
     verify_manifest,
     write_manifest,
 )
-from .execsec import ExecutionSecurityError, detect_sandbox_backends
+from .execsec import (
+    ExecutionSecurityError,
+    detect_sandbox_backends,
+    redact_secrets,
+    secret_values_from_env,
+)
 from .gitio import (
     GitError,
     collect_changes,
@@ -50,6 +60,7 @@ from .gitio import (
     head_commit,
     list_repo_files,
 )
+from .lang_parsers import tree_sitter_available
 from .languages import LANGUAGES, capability_matrix
 from .mcp import run_server
 from .model import FAIL_THRESHOLDS, FORMAT_CHOICES, Report
@@ -57,8 +68,10 @@ from .policy import (
     PolicyError,
     TrustedPolicy,
     enforce_config_ceiling,
+    ensure_policy_outside_repo,
     evaluate_policy,
     load_policy,
+    parse_policy,
 )
 from .profiles import ProfileError, get_profile, profile_names, resolve_fail_on
 from .render import render
@@ -67,9 +80,13 @@ from .signing import (
     SigningError,
     crypto_available,
     generate_ed25519_keypair,
+    load_detached_policy_signature,
     load_detached_signatures,
     load_trust_store,
     sign_manifest_payload,
+    sign_policy_payload,
+    verify_policy_signature,
+    write_detached_policy_signature,
     write_detached_signature,
 )
 from .suppressions import DEFAULT_BASELINE_PATH, normalize_baseline_path, write_baseline
@@ -85,6 +102,7 @@ _DOMAIN_ERRORS = (
     ResourceLimitError,
     ExecutionSecurityError,
     SigningError,
+    ArchiveSecurityError,
 )
 
 _EPILOG = """\
@@ -96,6 +114,7 @@ exit codes:
 examples:
   ctxproof check                       verify uncommitted changes
   ctxproof scan --format sarif -o out.sarif
+  ctxproof check --annotations github  emit GitHub Actions workflow annotations
   ctxproof check --staged              verify staged changes before a commit
   ctxproof check --base origin/main    verify a feature branch in CI
   ctxproof check --profile security    run a named rule profile
@@ -105,7 +124,11 @@ examples:
   ctxproof agent verify --contract .ctxproof-contract.toml --run-checks
   ctxproof evidence create --run-checks
   ctxproof evidence verify             check evidence integrity and state binding
+  ctxproof evidence bundle -o .ctxproof/bundle.zip --contract .ctxproof-contract.toml
+  ctxproof evidence verify-bundle .ctxproof/bundle.zip --require-signature
+  ctxproof policy sign --policy p.toml --key priv.pem
   ctxproof mcp                         start the read-only MCP stdio server
+  ctxproof doctor --sandbox            inspect sandbox isolation and tree-sitter status
   ctxproof doctor --json               environment and capability diagnostics
 """
 
@@ -170,6 +193,22 @@ def _add_color_args(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _add_common_flags(parser: argparse.ArgumentParser, *, is_root: bool = False) -> None:
+    default_val = False if is_root else argparse.SUPPRESS
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        default=default_val,
+        help="print sanitized traceback details on error",
+    )
+    parser.add_argument(
+        "--non-interactive",
+        action="store_true",
+        default=default_val,
+        help="disable interactive behavior and auto-color in CI/scripts",
+    )
+
+
 def _add_output_arg(parser: argparse.ArgumentParser, help_text: str = "write the output to PATH instead of stdout") -> None:
     parser.add_argument("-o", "--output", metavar="PATH", default=None, help=help_text)
 
@@ -196,6 +235,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="run as if ctxproof was started in PATH",
     )
+    _add_common_flags(parser, is_root=True)
 
     sub = parser.add_subparsers(dest="command", metavar="COMMAND")
 
@@ -208,6 +248,7 @@ def build_parser() -> argparse.ArgumentParser:
             "tree is compared with HEAD, including untracked files."
         ),
     )
+    _add_common_flags(check)
     _add_source_args(check)
     _add_config_profile_args(check)
     check.add_argument(
@@ -234,6 +275,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--include-submodules",
         action="store_true",
         help="inspect initialized git submodules recursively (no remote fetches)",
+    )
+    check.add_argument(
+        "--annotations",
+        choices=("none", "github"),
+        default="none",
+        help=(
+            "emit CI annotations ('github' writes workflow commands to stdout in default text mode, "
+            "or stderr when --format is non-text or -o is set; default: none)"
+        ),
     )
     verbosity = check.add_mutually_exclusive_group()
     verbosity.add_argument(
@@ -262,6 +312,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="list the rule catalog",
         description="List every rule with its ID, severity, category, confidence and title.",
     )
+    _add_common_flags(rules)
     rules.add_argument("--json", action="store_true", help="emit the catalog as JSON")
 
     explain = sub.add_parser(
@@ -269,6 +320,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="show details for one rule",
         description="Show severity, category, confidence, summary and remediation for a rule ID.",
     )
+    _add_common_flags(explain)
     explain.add_argument("rule_id", metavar="RULE_ID", help="rule ID such as SP001")
 
     init = sub.add_parser(
@@ -276,6 +328,7 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"create a starter {CONFIG_FILENAME}",
         description=f"Write a starter {CONFIG_FILENAME} in the repository root.",
     )
+    _add_common_flags(init)
     init.add_argument(
         "--force",
         action="store_true",
@@ -287,7 +340,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="show environment, repository and capability diagnostics",
         description="Report Python, git, repository, configuration and language-capability status.",
     )
+    _add_common_flags(doctor)
     doctor.add_argument("--json", action="store_true", help="emit diagnostics as JSON")
+    doctor.add_argument(
+        "--sandbox",
+        action="store_true",
+        help="focus diagnostics on sandbox isolation backends and optional tree-sitter status",
+    )
     doctor.add_argument(
         "--config",
         metavar="PATH",
@@ -303,6 +362,7 @@ def build_parser() -> argparse.ArgumentParser:
             "fingerprint to a baseline file. Configure 'baseline' in .ctxproof.toml to use it."
         ),
     )
+    _add_common_flags(baseline)
     _add_source_args(baseline)
     _add_config_profile_args(baseline)
     baseline.add_argument(
@@ -318,6 +378,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="export the deterministic import graph",
         description="Build the import graph for repository code files (Python AST; JS/TS relative imports).",
     )
+    _add_common_flags(graph)
     graph.add_argument(
         "--format",
         dest="format",
@@ -341,6 +402,7 @@ def build_parser() -> argparse.ArgumentParser:
             "to list what a change can affect."
         ),
     )
+    _add_common_flags(impact)
     _add_source_args(impact)
     _add_config_profile_args(impact)
     impact.add_argument(
@@ -364,6 +426,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="verify agent task contracts and claims",
         description="Deterministic claim verification for agent or author task contracts.",
     )
+    _add_common_flags(agent)
     agent_sub = agent.add_subparsers(dest="agent_command", metavar="AGENT_COMMAND", required=True)
     agent_verify = agent_sub.add_parser(
         "verify",
@@ -373,6 +436,7 @@ def build_parser() -> argparse.ArgumentParser:
             "run only with --run-checks, without a shell and without capturing output."
         ),
     )
+    _add_common_flags(agent_verify)
     _add_source_args(agent_verify)
     _add_config_profile_args(agent_verify)
     agent_verify.add_argument(
@@ -406,6 +470,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="print a starter contract to stdout",
         description="Print an annotated contract template. Save it, add claims, then run agent verify.",
     )
+    _add_common_flags(agent_template)
     _add_output_arg(agent_template, "write the template to PATH instead of stdout")
 
     evidence = sub.add_parser(
@@ -413,6 +478,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="create and verify state-bound evidence manifests",
         description="Content-addressed verification evidence bound to contract, scan and repository state.",
     )
+    _add_common_flags(evidence)
     evidence_sub = evidence.add_subparsers(
         dest="evidence_command", metavar="EVIDENCE_COMMAND", required=True
     )
@@ -424,6 +490,7 @@ def build_parser() -> argparse.ArgumentParser:
             "Exit code 0 means the manifest was written; use 'evidence verify' to enforce the verdict."
         ),
     )
+    _add_common_flags(evidence_create)
     _add_source_args(evidence_create)
     _add_config_profile_args(evidence_create)
     evidence_create.add_argument(
@@ -498,6 +565,7 @@ def build_parser() -> argparse.ArgumentParser:
             "Exit 0 only when the manifest is intact, current and its verdict is verified."
         ),
     )
+    _add_common_flags(evidence_verify)
     evidence_verify.add_argument(
         "path",
         nargs="?",
@@ -558,6 +626,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="generate an Ed25519 signing keypair outside source control",
         description="Generate a PKCS8 Ed25519 private key and SPKI public key using cryptography.",
     )
+    _add_common_flags(evidence_keygen)
     evidence_keygen.add_argument("--private", required=True, metavar="PATH", help="output private key PEM path")
     evidence_keygen.add_argument("--public", required=True, metavar="PATH", help="output public key PEM path")
     evidence_keygen.add_argument("--json", action="store_true", help="emit key metadata as JSON")
@@ -567,6 +636,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="sign an existing schema 2 evidence manifest with Ed25519",
         description="Attach an embedded or detached Ed25519 signature to an existing manifest.",
     )
+    _add_common_flags(evidence_sign)
     evidence_sign.add_argument(
         "path",
         nargs="?",
@@ -578,19 +648,111 @@ def build_parser() -> argparse.ArgumentParser:
     evidence_sign.add_argument("--signer", default="ctxproof", metavar="NAME", help="signer label")
     evidence_sign.add_argument("--detached", action="store_true", help="write signature to <manifest>.sig.json")
 
+    evidence_bundle = evidence_sub.add_parser(
+        "bundle",
+        help="export an evidence manifest and artifacts into a reproducible zip bundle",
+        description="Package manifest.json, detached signature, and optional contract/policy files into a deterministic archive.",
+    )
+    _add_common_flags(evidence_bundle)
+    evidence_bundle.add_argument(
+        "path",
+        nargs="?",
+        default=DEFAULT_EVIDENCE_PATH,
+        metavar="PATH",
+        help=f"repository-relative manifest path (default: {DEFAULT_EVIDENCE_PATH})",
+    )
+    evidence_bundle.add_argument(
+        "-o",
+        "--output",
+        required=True,
+        metavar="PATH",
+        help="repository-relative output zip bundle path",
+    )
+    evidence_bundle.add_argument(
+        "--contract",
+        metavar="PATH",
+        default=None,
+        help="optional contract file to embed as contract.toml",
+    )
+    evidence_bundle.add_argument(
+        "--policy",
+        metavar="PATH",
+        default=None,
+        help="optional external policy file to embed as policy.toml",
+    )
+    evidence_bundle.add_argument(
+        "--format",
+        dest="format",
+        choices=("text", "json"),
+        default="text",
+        help="output format (default: text)",
+    )
+
+    evidence_verify_bundle = evidence_sub.add_parser(
+        "verify-bundle",
+        help="verify an exported ctxproof verification zip bundle offline",
+        description="Verify archive safety, file checksums, manifest integrity, and optional Ed25519 signature.",
+    )
+    _add_common_flags(evidence_verify_bundle)
+    evidence_verify_bundle.add_argument(
+        "bundle",
+        metavar="BUNDLE",
+        help="path to the exported .zip verification bundle",
+    )
+    evidence_verify_bundle.add_argument(
+        "--trust-store",
+        metavar="PATH",
+        default=None,
+        help="JSON trust store defining trusted and revoked Ed25519 keys",
+    )
+    evidence_verify_bundle.add_argument(
+        "--public-key",
+        metavar="PATH",
+        default=None,
+        help="trusted Ed25519 public key PEM file for direct signature verification",
+    )
+    evidence_verify_bundle.add_argument(
+        "--require-signature",
+        action="store_true",
+        help="require a trusted Ed25519 signature (fails if unsigned or untrusted)",
+    )
+    evidence_verify_bundle.add_argument(
+        "--format",
+        dest="format",
+        choices=("text", "json"),
+        default="text",
+        help="output format (default: text)",
+    )
+
     policy_cmd = sub.add_parser(
         "policy",
-        help="validate and inspect trusted operator policy files",
-        description="Evaluate an external trusted policy against repository config.",
+        help="validate, sign, and inspect trusted operator policy files",
+        description="Evaluate or sign an external trusted policy against repository config.",
     )
+    _add_common_flags(policy_cmd)
     policy_sub = policy_cmd.add_subparsers(dest="policy_command", metavar="POLICY_COMMAND", required=True)
     policy_check = policy_sub.add_parser(
         "check",
-        help="validate policy schema and check repository config for weakening",
+        help="validate policy schema, optional signature, and repository config compliance",
     )
+    _add_common_flags(policy_check)
     policy_check.add_argument("--policy", required=True, metavar="PATH", help="policy TOML path outside repository")
     policy_check.add_argument("--config", default=None, metavar="PATH", help=f"config file instead of {CONFIG_FILENAME}")
+    policy_check.add_argument("--trust-store", default=None, metavar="PATH", help="JSON trust store for Ed25519 policy signature verification")
+    policy_check.add_argument("--public-key", default=None, metavar="PATH", help="trusted Ed25519 public key PEM for policy signature verification")
+    policy_check.add_argument("--require-signature", action="store_true", help="require a valid trusted Ed25519 detached signature on the policy")
     policy_check.add_argument("--format", choices=("text", "json"), default="text", help="output format (default: text)")
+
+    policy_sign = policy_sub.add_parser(
+        "sign",
+        help="sign an external trusted policy TOML with Ed25519",
+        description="Create a detached <policy>.sig.json Ed25519 signature beside an external policy file.",
+    )
+    _add_common_flags(policy_sign)
+    policy_sign.add_argument("--policy", required=True, metavar="PATH", help="policy TOML path outside repository")
+    policy_sign.add_argument("--key", required=True, metavar="PATH", help="Ed25519 PKCS8 private key PEM path outside repository")
+    policy_sign.add_argument("--signer", default="ctxproof", metavar="NAME", help="signer identity label")
+    policy_sign.add_argument("--format", choices=("text", "json"), default="text", help="output format (default: text)")
 
     mcp = sub.add_parser(
         "mcp",
@@ -600,6 +762,7 @@ def build_parser() -> argparse.ArgumentParser:
             "(newline-delimited JSON-RPC 2.0). No network access, no file writes."
         ),
     )
+    _add_common_flags(mcp)
     mcp.add_argument(
         "--config",
         metavar="PATH",
@@ -624,6 +787,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="print shell completion script",
         description="Generate a shell completion script for bash, zsh, or powershell.",
     )
+    _add_common_flags(completions)
     completions.add_argument("shell", choices=("bash", "zsh", "powershell"), help="target shell")
 
     return parser
@@ -660,8 +824,27 @@ def _write_stdout(text: str) -> None:
     sys.stdout.flush()
 
 
-def _fail(exc: object) -> int:
-    print(f"ctxproof: error: {clean_inline(exc)}", file=sys.stderr)
+def _is_debug(args: argparse.Namespace | None) -> bool:
+    return bool(getattr(args, "debug", False)) if args is not None else False
+
+
+def _fail(exc: object, *, debug: bool = False) -> int:
+    secrets = secret_values_from_env()
+    safe_msg = redact_secrets(clean_inline(exc), extra_secrets=secrets)
+    print(f"ctxproof: error: {safe_msg}", file=sys.stderr)
+    if debug:
+        err_obj = exc if isinstance(exc, BaseException) else sys.exc_info()[1]
+        if err_obj is not None and err_obj.__traceback__ is not None:
+            raw_tb = "".join(
+                traceback.format_exception(type(err_obj), err_obj, err_obj.__traceback__)
+            )
+            sanitized_lines = [
+                redact_secrets(clean_inline(line), extra_secrets=secrets)
+                for line in raw_tb.splitlines()
+            ]
+            tb_text = "\n".join(line for line in sanitized_lines if line)
+            if tb_text:
+                print(tb_text, file=sys.stderr)
     return 2
 
 
@@ -675,10 +858,19 @@ def _resolve_color(args: argparse.Namespace) -> bool:
         return True
     if getattr(args, "color", "auto") == "never":
         return False
+    if getattr(args, "non_interactive", False):
+        return False
     return _auto_color()
 
 
-def _emit(text: str, output: str | None, *, fmt: str, label: str) -> int | None:
+def _emit(
+    text: str,
+    output: str | None,
+    *,
+    fmt: str,
+    label: str,
+    debug: bool = False,
+) -> int | None:
     """Write output to stdout or a file. Returns 2 on write failure, else None."""
 
     if output:
@@ -686,11 +878,46 @@ def _emit(text: str, output: str | None, *, fmt: str, label: str) -> int | None:
         try:
             target.write_text(text, encoding="utf-8", newline="\n")
         except OSError as exc:
-            return _fail(f"cannot write {target}: {exc}")
+            return _fail(f"cannot write {target}: {exc}", debug=debug)
         print(f"ctxproof: wrote {fmt} {label} to {target}", file=sys.stderr)
         return None
     _write_stdout(text)
     return None
+
+
+def _escape_gh_data(value: str) -> str:
+    return value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def _escape_gh_prop(value: str) -> str:
+    return (
+        _escape_gh_data(value)
+        .replace(":", "%3A")
+        .replace(",", "%2C")
+    )
+
+
+def _render_github_annotations(report: Report) -> str:
+    from . import render as render_mod
+
+    custom_renderer = getattr(render_mod, "render_github_annotations", None)
+    if callable(custom_renderer):
+        return str(custom_renderer(report))
+
+    level_map = {"error": "error", "warning": "warning", "info": "notice"}
+    lines: list[str] = []
+    for finding in report.findings:
+        level = level_map.get(finding.severity, "notice")
+        title = _escape_gh_prop(clean_inline(f"{finding.rule} {finding.title}"))
+        props: list[str] = []
+        if finding.file:
+            props.append(f"file={_escape_gh_prop(clean_inline(finding.file))}")
+            if finding.line is not None and finding.line >= 1:
+                props.append(f"line={finding.line}")
+        props.append(f"title={title}")
+        msg = _escape_gh_data(clean_inline(f"{finding.message} (fix: {finding.fix})"))
+        lines.append(f"::{level} {','.join(props)}::{msg}")
+    return ("\n".join(lines) + "\n") if lines else ""
 
 
 def _load_repo_and_config(args: argparse.Namespace) -> tuple[Path, Config]:
@@ -728,6 +955,7 @@ def _resolve_contract_path(root: Path, value: str) -> Path:
 
 
 def _cmd_check(args: argparse.Namespace) -> int:
+    debug = _is_debug(args)
     try:
         root, config = _load_repo_and_config(args)
         policy = _load_optional_policy(args, root)
@@ -744,7 +972,7 @@ def _cmd_check(args: argparse.Namespace) -> int:
             use_cache=not bool(getattr(args, "no_cache", False)),
         )
     except _DOMAIN_ERRORS as exc:
-        return _fail(exc)
+        return _fail(exc, debug=debug)
 
     output = render(
         report,
@@ -753,9 +981,17 @@ def _cmd_check(args: argparse.Namespace) -> int:
         quiet=bool(getattr(args, "quiet", False)),
         verbose=bool(getattr(args, "verbose", False)),
     )
-    failure = _emit(output, args.output, fmt=args.format, label="report")
+    failure = _emit(output, args.output, fmt=args.format, label="report", debug=debug)
     if failure is not None:
         return failure
+    if getattr(args, "annotations", "none") == "github":
+        annotations = _render_github_annotations(report)
+        if annotations:
+            if args.format == "text" and not args.output:
+                _write_stdout(annotations)
+            else:
+                sys.stderr.write(annotations)
+                sys.stderr.flush()
     return 1 if report.failed else 0
 
 
@@ -795,12 +1031,10 @@ def _cmd_rules(args: argparse.Namespace) -> int:
 def _cmd_explain(args: argparse.Namespace) -> int:
     rule_id = args.rule_id.strip().upper()
     if rule_id not in RULES:
-        print(
-            f"ctxproof: error: unknown rule '{clean_inline(args.rule_id)}'. "
-            "Run 'ctxproof rules' to list rule IDs.",
-            file=sys.stderr,
+        return _fail(
+            f"unknown rule '{args.rule_id}'. Run 'ctxproof rules' to list rule IDs.",
+            debug=_is_debug(args),
         )
-        return 2
     rule = RULES[rule_id]
     lines = [
         f"{rule.id}  {rule.title}",
@@ -819,22 +1053,21 @@ def _cmd_explain(args: argparse.Namespace) -> int:
 
 
 def _cmd_init(args: argparse.Namespace) -> int:
+    debug = _is_debug(args)
     try:
         root = find_repo_root(_resolve_start(args.directory))
     except GitError as exc:
-        return _fail(exc)
+        return _fail(exc, debug=debug)
     target = root / CONFIG_FILENAME
     if target.exists() and not args.force:
-        print(
-            f"ctxproof: error: {CONFIG_FILENAME} already exists "
-            "(use --force to overwrite)",
-            file=sys.stderr,
+        return _fail(
+            f"{CONFIG_FILENAME} already exists (use --force to overwrite)",
+            debug=debug,
         )
-        return 2
     try:
         target.write_text(DEFAULT_CONFIG_TEMPLATE, encoding="utf-8", newline="\n")
     except OSError as exc:
-        return _fail(f"cannot write {target}: {exc}")
+        return _fail(f"cannot write {target}: {exc}", debug=debug)
     print(f"created {CONFIG_FILENAME}")
     return 0
 
@@ -912,6 +1145,8 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
 
     backends = detect_sandbox_backends()
     signing_ok = crypto_available()
+    tree_sitter_ok = tree_sitter_available()
+    isolated_names = [name for name, cap in backends.items() if cap.available and cap.isolated]
 
     info: dict[str, object] = {
         "tool": "ctxproof",
@@ -926,10 +1161,13 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
             "registered": len(LANGUAGES),
             "extensions": sum(len(item.extensions) for item in LANGUAGES),
             "levels": dict(sorted(levels.items())),
+            "tree_sitter_available": tree_sitter_ok,
             "capability_matrix": capability_matrix(),
         },
         "security": {
             "signing_available": signing_ok,
+            "isolated_available": bool(isolated_names),
+            "isolated_backends": isolated_names,
             "sandbox_backends": {name: cap.to_dict() for name, cap in backends.items()},
         },
         "network": {"used": False},
@@ -941,7 +1179,43 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     def line(label: str, value: object) -> str:
         return f"  {label.ljust(14)}{value}"
 
-    isolated_names = [name for name, cap in backends.items() if cap.available and cap.isolated]
+    if getattr(args, "sandbox", False):
+        lines = [
+            f"ctxproof {__version__} sandbox diagnostics",
+            "",
+            line("Python", info["python"]),
+            line("Platform", info["platform"]),
+            line(
+                "Isolated",
+                ", ".join(isolated_names)
+                if isolated_names
+                else "none (restricted-direct only; --require-sandbox fails closed)",
+            ),
+            line(
+                "Tree-sitter",
+                "available"
+                if tree_sitter_ok
+                else "unavailable (optional; stdlib AST + lexical parsers active)",
+            ),
+            line(
+                "Signing",
+                "available (PyCA cryptography)"
+                if signing_ok
+                else "unavailable (install optional ctxproof[signing])",
+            ),
+            "",
+            "  Sandbox backends:",
+        ]
+        for name, cap in backends.items():
+            status_lbl = "available" if cap.available else "unavailable"
+            net_lbl = "network-restricted" if cap.network_restricted else "network-unrestricted"
+            lines.append(
+                f"    {name.ljust(20)}{status_lbl.ljust(13)}"
+                f"level={cap.isolation_level}  {net_lbl}  {clean_inline(cap.notes)}"
+            )
+        _write_stdout("\n".join(lines) + "\n")
+        return 0
+
     lines = [
         f"ctxproof {__version__} diagnostics",
         "",
@@ -962,6 +1236,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         line("Network", "not used (offline)"),
         line("Signing", "available (PyCA cryptography)" if signing_ok else "unavailable (install optional ctxproof[signing])"),
         line("Sandbox", ", ".join(isolated_names) if isolated_names else "restricted-direct only (no OS isolation backend)"),
+        line("Tree-sitter", "available" if tree_sitter_ok else "unavailable (optional; stdlib AST + lexical parsers active)"),
         line("Languages", f"{len(LANGUAGES)} registered, {sum(len(item.extensions) for item in LANGUAGES)} extensions"),
     ]
     for support in LANGUAGES:
@@ -972,6 +1247,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
 
 
 def _cmd_baseline(args: argparse.Namespace) -> int:
+    debug = _is_debug(args)
     try:
         root, config = _load_repo_and_config(args)
         baseline_rel = normalize_baseline_path(args.output)
@@ -988,7 +1264,7 @@ def _cmd_baseline(args: argparse.Namespace) -> int:
         )
         _path, payload = write_baseline(root, baseline_rel, report.findings)
     except _DOMAIN_ERRORS as exc:
-        return _fail(exc)
+        return _fail(exc, debug=debug)
     count = len(payload["findings"])  # type: ignore[arg-type]
     _write_stdout(
         f"ctxproof: wrote baseline with {count} finding(s) to {baseline_rel}\n"
@@ -997,23 +1273,25 @@ def _cmd_baseline(args: argparse.Namespace) -> int:
 
 
 def _cmd_graph(args: argparse.Namespace) -> int:
+    debug = _is_debug(args)
     try:
         root, config = _load_repo_and_config(args)
         files = list_repo_files(root)
         graph = build_graph(root, files, exclude=config.exclude)
     except _DOMAIN_ERRORS as exc:
-        return _fail(exc)
+        return _fail(exc, debug=debug)
     if args.format == "dot":
         output = graph.to_dot()
     else:
         output = json.dumps(graph.to_dict(), indent=2, ensure_ascii=False) + "\n"
-    failure = _emit(output, args.output, fmt=args.format, label="graph")
+    failure = _emit(output, args.output, fmt=args.format, label="graph", debug=debug)
     return failure if failure is not None else 0
 
 
 def _cmd_impact(args: argparse.Namespace) -> int:
+    debug = _is_debug(args)
     if args.depth is not None and args.depth < 1:
-        return _fail("--depth must be a positive integer")
+        return _fail("--depth must be a positive integer", debug=debug)
     try:
         root, config = _load_repo_and_config(args)
         changes = collect_changes(
@@ -1031,16 +1309,17 @@ def _cmd_impact(args: argparse.Namespace) -> int:
             max_depth=args.depth,
         )
     except _DOMAIN_ERRORS as exc:
-        return _fail(exc)
+        return _fail(exc, debug=debug)
     if args.format == "json":
         output = json.dumps(impact, indent=2, ensure_ascii=False) + "\n"
     else:
         output = render_impact_text(impact)
-    failure = _emit(output, args.output, fmt=args.format, label="impact report")
+    failure = _emit(output, args.output, fmt=args.format, label="impact report", debug=debug)
     return failure if failure is not None else 0
 
 
 def _cmd_agent_verify(args: argparse.Namespace) -> int:
+    debug = _is_debug(args)
     try:
         root, config = _load_repo_and_config(args)
         policy = _load_optional_policy(args, root)
@@ -1064,9 +1343,9 @@ def _cmd_agent_verify(args: argparse.Namespace) -> int:
         )
         pol_eval = evaluate_policy(policy, report=report, verification=result) if (policy and policy.active) else None
     except _DOMAIN_ERRORS as exc:
-        return _fail(exc)
+        return _fail(exc, debug=debug)
     output = render_agent(result, args.format, color=_resolve_color(args))
-    failure = _emit(output, args.output, fmt=args.format, label="verification report")
+    failure = _emit(output, args.output, fmt=args.format, label="verification report", debug=debug)
     if failure is not None:
         return failure
     if pol_eval is not None and not pol_eval.passed:
@@ -1075,11 +1354,12 @@ def _cmd_agent_verify(args: argparse.Namespace) -> int:
 
 
 def _cmd_agent_template(args: argparse.Namespace) -> int:
-    failure = _emit(CONTRACT_TEMPLATE, args.output, fmt="toml", label="contract template")
+    failure = _emit(CONTRACT_TEMPLATE, args.output, fmt="toml", label="contract template", debug=_is_debug(args))
     return failure if failure is not None else 0
 
 
 def _cmd_evidence_create(args: argparse.Namespace) -> int:
+    debug = _is_debug(args)
     try:
         root, config = _load_repo_and_config(args)
         policy = _load_optional_policy(args, root)
@@ -1156,7 +1436,7 @@ def _cmd_evidence_create(args: argparse.Namespace) -> int:
         if detached_sig is not None:
             write_detached_signature(path, detached_sig)
     except _DOMAIN_ERRORS as exc:
-        return _fail(exc)
+        return _fail(exc, debug=debug)
 
     if args.format == "json":
         _write_stdout(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
@@ -1182,6 +1462,7 @@ def _cmd_evidence_create(args: argparse.Namespace) -> int:
 
 
 def _cmd_evidence_verify(args: argparse.Namespace) -> int:
+    debug = _is_debug(args)
     try:
         root = find_repo_root(_resolve_start(args.directory))
         policy = _load_optional_policy(args, root)
@@ -1214,9 +1495,9 @@ def _cmd_evidence_verify(args: argparse.Namespace) -> int:
         if pol_eval is not None:
             status["policy"] = pol_eval.to_dict()
     except OSError as exc:
-        return _fail(f"cannot read verification input: {exc}")
+        return _fail(f"cannot read verification input: {exc}", debug=debug)
     except _DOMAIN_ERRORS as exc:
-        return _fail(exc)
+        return _fail(exc, debug=debug)
     _write_stdout(render_evidence_status(status, args.format))
     if status["status"] != "valid":
         return 2
@@ -1226,6 +1507,7 @@ def _cmd_evidence_verify(args: argparse.Namespace) -> int:
 
 
 def _cmd_evidence_keygen(args: argparse.Namespace) -> int:
+    debug = _is_debug(args)
     root: Path | None = None
     try:
         root = find_repo_root(_resolve_start(args.directory))
@@ -1238,7 +1520,7 @@ def _cmd_evidence_keygen(args: argparse.Namespace) -> int:
             repo_root=root,
         )
     except _DOMAIN_ERRORS as exc:
-        return _fail(exc)
+        return _fail(exc, debug=debug)
     if args.json:
         _write_stdout(json.dumps(info, indent=2, ensure_ascii=False) + "\n")
     else:
@@ -1252,6 +1534,7 @@ def _cmd_evidence_keygen(args: argparse.Namespace) -> int:
 
 
 def _cmd_evidence_sign(args: argparse.Namespace) -> int:
+    debug = _is_debug(args)
     try:
         root = find_repo_root(_resolve_start(args.directory))
         manifest = load_manifest(root, args.path)
@@ -1274,58 +1557,316 @@ def _cmd_evidence_sign(args: argparse.Namespace) -> int:
             write_manifest(root, args.path, manifest)
             _write_stdout(f"ctxproof: signed manifest ({sig['key_id']}) at {manifest_file}\n")
     except _DOMAIN_ERRORS as exc:
-        return _fail(exc)
+        return _fail(exc, debug=debug)
     return 0
 
 
+def _cmd_evidence_bundle(args: argparse.Namespace) -> int:
+    debug = _is_debug(args)
+    try:
+        root = find_repo_root(_resolve_start(args.directory))
+        policy = _load_optional_policy(args, root)
+        contract_path: Path | None = None
+        if args.contract is not None:
+            contract_path = _resolve_contract_path(root, args.contract)
+            if not contract_path.is_file():
+                raise ContractError(f"contract file not found: {args.contract}")
+        bundle_rel = args.output
+        out_candidate = Path(bundle_rel).expanduser()
+        if out_candidate.is_absolute():
+            try:
+                bundle_rel = out_candidate.resolve().relative_to(root.resolve()).as_posix()
+            except ValueError:
+                pass
+        info = export_evidence_bundle(
+            root,
+            args.path,
+            bundle_rel,
+            contract_path=contract_path,
+            policy_path=policy.source_path if (policy and policy.active) else None,
+        )
+    except OSError as exc:
+        return _fail(f"cannot export evidence bundle: {exc}", debug=debug)
+    except _DOMAIN_ERRORS as exc:
+        return _fail(exc, debug=debug)
+
+    if getattr(args, "format", "text") == "json":
+        _write_stdout(json.dumps(info, indent=2, ensure_ascii=False) + "\n")
+    else:
+        files = ", ".join(str(item) for item in info.get("files", []))  # type: ignore[union-attr]
+        lines = [
+            f"ctxproof evidence bundle written to {bundle_rel}",
+            "",
+            f"  Bundle SHA256 {str(info.get('bundle_sha256') or '')[:16]}",
+            f"  Files         {files}",
+            f"  Path          {info.get('bundle_path')}",
+        ]
+        _write_stdout("\n".join(lines) + "\n")
+    return 0
+
+
+def _cmd_evidence_verify_bundle(args: argparse.Namespace) -> int:
+    debug = _is_debug(args)
+    try:
+        start = _resolve_start(args.directory)
+        raw_bundle = Path(args.bundle).expanduser()
+        bundle_path = raw_bundle if raw_bundle.is_absolute() else (start / raw_bundle)
+        trust_store_arg = getattr(args, "trust_store", None)
+        trust_store = (
+            load_trust_store(Path(trust_store_arg).expanduser())
+            if trust_store_arg
+            else None
+        )
+        pub_key_arg = getattr(args, "public_key", None)
+        pub_key_pem = (
+            Path(pub_key_arg).expanduser().read_bytes()
+            if pub_key_arg
+            else None
+        )
+        status = verify_bundle(
+            bundle_path,
+            trust_store=trust_store,  # type: ignore[arg-type]
+            public_key_pem=pub_key_pem,
+            require_signature=bool(getattr(args, "require_signature", False)),
+        )
+    except OSError as exc:
+        return _fail(f"cannot read bundle verification input: {exc}", debug=debug)
+    except _DOMAIN_ERRORS as exc:
+        return _fail(exc, debug=debug)
+
+    if args.format == "json":
+        _write_stdout(json.dumps(status, indent=2, ensure_ascii=False) + "\n")
+    else:
+        signers = status.get("signers") or []
+        lines = [
+            "ctxproof bundle verification",
+            "",
+            f"  Valid       {'yes' if status.get('valid') else 'no'}",
+            f"  Format      {status.get('format')}",
+            f"  Verdict     {status.get('verdict')}",
+            f"  Checksums   {'ok' if status.get('checksums_ok') else 'failed'}",
+            f"  Integrity   {'ok' if status.get('manifest_integrity_ok') else 'failed'}",
+            f"  Auth        {status.get('authenticity', 'unsigned')}",
+            f"  SHA256      {str(status.get('bundle_sha256') or '')[:16]}",
+        ]
+        if signers:
+            lines.append(
+                f"  Signers     {', '.join(clean_inline(s) for s in signers)}"  # type: ignore[union-attr]
+            )
+        reasons = status.get("reasons") or []
+        if reasons:
+            lines.append("")
+            for reason in reasons:  # type: ignore[union-attr]
+                lines.append(f"  - {clean_inline(reason)}")
+        _write_stdout("\n".join(lines) + "\n")
+
+    if not status.get("valid"):
+        return 2
+    return 0 if status.get("verdict") == "verified" else 1
+
+
 def _cmd_policy_check(args: argparse.Namespace) -> int:
+    debug = _is_debug(args)
     root: Path | None = None
     try:
         root = find_repo_root(_resolve_start(args.directory))
     except GitError:
         root = None
     try:
-        policy = load_policy(Path(args.policy).expanduser(), repo_root=root)
+        policy_path = Path(args.policy).expanduser()
+        trust_store_arg = getattr(args, "trust_store", None)
+        trust_store = (
+            load_trust_store(Path(trust_store_arg).expanduser())
+            if trust_store_arg
+            else None
+        )
+        pub_key_arg = getattr(args, "public_key", None)
+        pub_key_pem = (
+            Path(pub_key_arg).expanduser().read_bytes()
+            if pub_key_arg
+            else None
+        )
+        require_sig = bool(getattr(args, "require_signature", False))
+        policy = load_policy(
+            policy_path,
+            repo_root=root,
+            require_signature=require_sig,
+            trust_store=trust_store,
+            public_key_pem=pub_key_pem,
+        )
+        sig_verified = policy.signature_verified
+        if sig_verified is None and (trust_store is not None or pub_key_pem is not None):
+            sig_env = load_detached_policy_signature(policy_path)
+            if sig_env is not None:
+                sig_status = verify_policy_signature(
+                    policy_path.read_bytes(),
+                    sig_env,
+                    trust_store=trust_store,
+                    public_key_pem=pub_key_pem,
+                )
+                auth = sig_status.get("authenticity")
+                if auth in {"invalid_signature", "revoked_signer"}:
+                    reasons = "; ".join(str(r) for r in sig_status.get("reasons", []))
+                    raise PolicyError(
+                        f"policy signature verification failed for {policy_path} ({auth}: {reasons})"
+                    )
+                sig_verified = auth == "valid_trusted"
         config = load_config(root, args.config)
         _, violations = enforce_config_ceiling(config, policy)
+    except OSError as exc:
+        return _fail(f"cannot read policy verification input: {exc}", debug=debug)
     except _DOMAIN_ERRORS as exc:
-        return _fail(exc)
+        return _fail(exc, debug=debug)
     payload = {
         "policy_id": policy.id,
         "policy_digest": policy.policy_digest(),
+        "signature_verified": sig_verified,
         "compliant": not violations,
         "violations": [v.to_dict() for v in violations],
     }
     if args.format == "json":
         _write_stdout(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
     else:
+        sig_line = ""
+        if sig_verified is True:
+            sig_line = "  Signature  verified\n"
+        elif sig_verified is False:
+            sig_line = "  Signature  untrusted\n"
         _write_stdout(
             f"ctxproof policy {policy.id} ({policy.policy_digest()[:16]})\n"
+            f"{sig_line}"
             f"  Compliant  {'yes' if not violations else 'no'}\n"
             + "".join(f"  - [{v.code}] {v.message}\n" for v in violations)
         )
     return 0 if not violations else 1
 
 
+def _cmd_policy_sign(args: argparse.Namespace) -> int:
+    debug = _is_debug(args)
+    root: Path | None = None
+    try:
+        root = find_repo_root(_resolve_start(args.directory))
+    except GitError:
+        root = None
+    try:
+        policy_path = Path(args.policy).expanduser()
+        if not policy_path.is_file():
+            raise PolicyError(f"policy file not found: {policy_path}")
+        ensure_policy_outside_repo(policy_path, root)
+        if policy_path.stat().st_size > DEFAULT_BUDGET.max_config_bytes:
+            raise PolicyError(
+                f"policy file exceeds {DEFAULT_BUDGET.max_config_bytes} byte limit"
+            )
+        raw = policy_path.read_bytes()
+        data = tomllib.loads(raw.decode("utf-8"))
+        parse_policy(data, source=str(policy_path), path=policy_path)
+        envelope = sign_policy_payload(
+            raw,
+            Path(args.key).expanduser(),
+            signer=args.signer,
+            repo_root=root,
+        )
+        sig_path = write_detached_policy_signature(policy_path, envelope)
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        return _fail(f"cannot sign policy {args.policy}: {exc}", debug=debug)
+    except _DOMAIN_ERRORS as exc:
+        return _fail(exc, debug=debug)
+
+    if getattr(args, "format", "text") == "json":
+        _write_stdout(
+            json.dumps(
+                {
+                    "policy": str(policy_path),
+                    "signature_file": str(sig_path),
+                    "key_id": envelope["key_id"],
+                    "key_fingerprint": envelope["key_fingerprint"],
+                    "signer": envelope["signer"],
+                    "policy_sha256": envelope["policy_sha256"],
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+            + "\n"
+        )
+    else:
+        _write_stdout(
+            f"ctxproof: wrote detached policy signature ({envelope['key_id']}) to {sig_path}\n"
+        )
+    return 0
+
+
 def _cmd_completions(args: argparse.Namespace) -> int:
     cmds = "check scan rules explain init doctor baseline graph impact agent evidence policy mcp completions"
+    common_flags = "--debug --non-interactive --help"
+    agent_cmds = "verify template"
+    evidence_cmds = "create verify keygen sign bundle verify-bundle"
+    policy_cmds = "check sign"
+    shell_cmds = "bash zsh powershell"
     if args.shell == "bash":
         script = (
             "_ctxproof_completions() {\n"
             "  local cur=\"${COMP_WORDS[COMP_CWORD]}\"\n"
-            f"  if [[ $COMP_CWORD -eq 1 ]]; then COMPREPLY=( $(compgen -W \"{cmds}\" -- \"$cur\") ); fi\n"
+            "  local cmd=\"${COMP_WORDS[1]:-}\"\n"
+            "  if [[ $COMP_CWORD -eq 1 ]]; then\n"
+            f"    COMPREPLY=( $(compgen -W \"{cmds} --version --directory {common_flags}\" -- \"$cur\") )\n"
+            "    return\n"
+            "  fi\n"
+            "  if [[ $COMP_CWORD -eq 2 ]]; then\n"
+            "    case \"$cmd\" in\n"
+            f"      agent) COMPREPLY=( $(compgen -W \"{agent_cmds} {common_flags}\" -- \"$cur\") ) ;;\n"
+            f"      evidence) COMPREPLY=( $(compgen -W \"{evidence_cmds} {common_flags}\" -- \"$cur\") ) ;;\n"
+            f"      policy) COMPREPLY=( $(compgen -W \"{policy_cmds} {common_flags}\" -- \"$cur\") ) ;;\n"
+            f"      completions) COMPREPLY=( $(compgen -W \"{shell_cmds} {common_flags}\" -- \"$cur\") ) ;;\n"
+            f"      check|scan) COMPREPLY=( $(compgen -W \"--staged --base --range --config --profile --policy --no-cache --format --fail-on --baseline --include-submodules --annotations --quiet --verbose --color --no-color --output {common_flags}\" -- \"$cur\") ) ;;\n"
+            f"      doctor) COMPREPLY=( $(compgen -W \"--json --sandbox --config {common_flags}\" -- \"$cur\") ) ;;\n"
+            f"      *) COMPREPLY=( $(compgen -W \"{common_flags}\" -- \"$cur\") ) ;;\n"
+            "    esac\n"
+            "    return\n"
+            "  fi\n"
+            f"  COMPREPLY=( $(compgen -W \"{common_flags} --format --policy --trust-store --public-key --require-signature\" -- \"$cur\") )\n"
             "}\ncomplete -F _ctxproof_completions ctxproof\n"
         )
     elif args.shell == "zsh":
         script = (
             "#compdef ctxproof\n"
-            f"_arguments '1:command:({cmds})'\n"
+            "local -a _commands\n"
+            f"_commands=({cmds})\n"
+            "case $CURRENT in\n"
+            "  2)\n"
+            f"    _arguments '1:command:({cmds})'\n"
+            "    ;;\n"
+            "  3)\n"
+            "    case ${words[2]} in\n"
+            f"      agent) _values 'agent command' {agent_cmds} ;;\n"
+            f"      evidence) _values 'evidence command' {evidence_cmds} ;;\n"
+            f"      policy) _values 'policy command' {policy_cmds} ;;\n"
+            f"      completions) _values 'shell' {shell_cmds} ;;\n"
+            "      doctor) _values 'option' --json --sandbox --config --debug --non-interactive ;;\n"
+            "      check|scan) _values 'option' --staged --base --range --format --annotations --profile --policy --debug --non-interactive ;;\n"
+            "    esac\n"
+            "    ;;\n"
+            "esac\n"
         )
     else:
         script = (
             "Register-ArgumentCompleter -Native -CommandName ctxproof -ScriptBlock {\n"
             "  param($wordToComplete, $commandAst, $cursorPosition)\n"
-            f"  '{cmds}'.Split(' ') | Where-Object {{ $_ -like \"$wordToComplete*\" }} | "
+            "  $tokens = @($commandAst.CommandElements | ForEach-Object { $_.Extent.Text })\n"
+            "  $sub = if ($tokens.Count -ge 2) { $tokens[1] } else { '' }\n"
+            "  $candidates = if ($tokens.Count -le 2 -and -not $wordToComplete.StartsWith('-')) {\n"
+            f"    '{cmds}'.Split(' ')\n"
+            "  } elseif ($sub -eq 'agent' -and $tokens.Count -le 3) {\n"
+            f"    '{agent_cmds}'.Split(' ')\n"
+            "  } elseif ($sub -eq 'evidence' -and $tokens.Count -le 3) {\n"
+            f"    '{evidence_cmds}'.Split(' ')\n"
+            "  } elseif ($sub -eq 'policy' -and $tokens.Count -le 3) {\n"
+            f"    '{policy_cmds}'.Split(' ')\n"
+            "  } elseif ($sub -eq 'completions' -and $tokens.Count -le 3) {\n"
+            f"    '{shell_cmds}'.Split(' ')\n"
+            "  } else {\n"
+            f"    '{common_flags} --annotations --sandbox --format --policy --trust-store --public-key --require-signature'.Split(' ')\n"
+            "  }\n"
+            "  $candidates | Where-Object { $_ -like \"$wordToComplete*\" } | "
             "ForEach-Object { [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_) }\n"
             "}\n"
         )
@@ -1334,6 +1875,7 @@ def _cmd_completions(args: argparse.Namespace) -> int:
 
 
 def _cmd_mcp(args: argparse.Namespace) -> int:
+    debug = _is_debug(args)
     try:
         root = find_repo_root(_resolve_start(args.directory))
         config = load_config(root, args.config)
@@ -1341,7 +1883,7 @@ def _cmd_mcp(args: argparse.Namespace) -> int:
         trust_store_arg = getattr(args, "trust_store", None) or (policy.trust_store if (policy and policy.active) else None)
         trust_store = load_trust_store(Path(trust_store_arg).expanduser()) if trust_store_arg else None
     except _DOMAIN_ERRORS as exc:
-        return _fail(exc)
+        return _fail(exc, debug=debug)
     return run_server(root, config, policy=policy, trust_store=trust_store)
 
 
@@ -1385,9 +1927,15 @@ def main(argv: list[str] | None = None) -> int:
                 return _cmd_evidence_keygen(args)
             if args.evidence_command == "sign":
                 return _cmd_evidence_sign(args)
+            if args.evidence_command == "bundle":
+                return _cmd_evidence_bundle(args)
+            if args.evidence_command == "verify-bundle":
+                return _cmd_evidence_verify_bundle(args)
         if args.command == "policy":
             if args.policy_command == "check":
                 return _cmd_policy_check(args)
+            if args.policy_command == "sign":
+                return _cmd_policy_sign(args)
         if args.command == "completions":
             return _cmd_completions(args)
         if args.command == "mcp":
@@ -1401,6 +1949,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     except KeyboardInterrupt:
         return 130
+    except Exception as exc:
+        return _fail(exc, debug=_is_debug(args))
     parser.error(f"unknown command: {args.command}")
     return 2
 

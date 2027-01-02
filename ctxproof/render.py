@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import json
+import unicodedata
 import xml.etree.ElementTree as ET
 from urllib.parse import quote
 
@@ -249,7 +250,7 @@ def _md_text(text: object) -> str:
 def _md_code(text: object) -> str:
     """Wrap untrusted text in a safe Markdown code span."""
 
-    cleaned = clean_inline(text)
+    cleaned = clean_inline(text).replace("<", "&lt;").replace(">", "&gt;")
     longest = 0
     current = 0
     for ch in cleaned:
@@ -268,6 +269,68 @@ def _md_table_code(text: object) -> str:
     """Wrap untrusted text in a Markdown code span safe inside GFM table cells."""
 
     return _md_code(text).replace("|", "\\|")
+
+
+def _normalized_limitations(analysis: object) -> list[str]:
+    if not isinstance(analysis, dict):
+        return []
+    raw = analysis.get("verification_limitations")
+    if isinstance(raw, list):
+        return [str(item) for item in raw if str(item).strip()]
+    if isinstance(raw, str) and raw.strip():
+        return [raw]
+    return []
+
+
+def _capability_summary_items(
+    caps: dict[str, object],
+) -> tuple[list[tuple[str, str]], list[tuple[str, str, str, str]]]:
+    summary_items: list[tuple[str, str]] = []
+    if "tree_sitter_available" in caps:
+        ts_label = "available" if caps.get("tree_sitter_available") else "not installed"
+        summary_items.append(("Optional tree-sitter", ts_label))
+    if isinstance(caps.get("supported_parsers"), int):
+        summary_items.append(("Registered parsers", str(caps["supported_parsers"])))
+    elif isinstance(caps.get("parsers"), list):
+        summary_items.append(("Registered parsers", str(len(caps["parsers"]))))
+
+    changed_by_level = caps.get("changed_by_level")
+    if isinstance(changed_by_level, dict) and changed_by_level:
+        summary_items.append(
+            (
+                "Changed files by level",
+                ", ".join(
+                    f"{clean_inline(k)}: {clean_inline(v)}"
+                    for k, v in sorted(changed_by_level.items())
+                ),
+            )
+        )
+
+    file_rows: list[tuple[str, str, str, str]] = []
+    changed_files = caps.get("changed_files")
+    if isinstance(changed_files, list):
+        for item in changed_files:
+            if not isinstance(item, dict):
+                continue
+            lang_name = (
+                item.get("registered_language")
+                or item.get("detected_language")
+                or "unknown"
+            )
+            file_rows.append(
+                (
+                    str(item.get("path", "")),
+                    str(lang_name),
+                    str(item.get("capability_level", "unknown")),
+                    str(item.get("parser_backend", "none")),
+                )
+            )
+
+    if not summary_items and not file_rows:
+        for key, value in sorted(caps.items()):
+            summary_items.append((str(key), str(value)))
+
+    return summary_items, file_rows
 
 
 def render_markdown(report: Report) -> str:
@@ -347,6 +410,32 @@ def render_markdown(report: Report) -> str:
                 f"| {_md_text(item.source)} | {_md_text(item.reason)} "
                 f"| `{finding.fingerprint}` |"
             )
+        lines.append("")
+    caps = report.analysis.get("analyzer_capabilities") if isinstance(report.analysis, dict) else None
+    if isinstance(caps, dict) and caps:
+        summary_items, file_rows = _capability_summary_items(caps)
+        lines.extend(["## Analyzer capabilities", ""])
+        for label, value in summary_items:
+            lines.append(f"- **{_md_text(label)}:** {_md_text(value)}")
+        if file_rows:
+            lines.extend(
+                [
+                    "",
+                    "| File | Language | Capability | Backend |",
+                    "|---|---|---|---|",
+                ]
+            )
+            for path_val, lang_name, level_val, backend_val in file_rows:
+                lines.append(
+                    f"| {_md_table_code(path_val)} | {_md_text(lang_name)} "
+                    f"| {_md_table_code(level_val)} | {_md_table_code(backend_val)} |"
+                )
+        lines.append("")
+    limitations = _normalized_limitations(report.analysis)
+    if limitations:
+        lines.extend(["## Verification limitations", ""])
+        for item in limitations:
+            lines.append(f"- {_md_text(item)}")
         lines.append("")
     rules_failed = report.analysis.get("rules_failed") if isinstance(report.analysis, dict) else None
     if isinstance(rules_failed, list) and rules_failed:
@@ -689,6 +778,38 @@ def render_html(report: Report) -> str:
             parts.append("</ul>")
         parts.append("</section>")
 
+    caps = report.analysis.get("analyzer_capabilities") if isinstance(report.analysis, dict) else None
+    if isinstance(caps, dict) and caps:
+        summary_items, file_rows = _capability_summary_items(caps)
+        parts.append('<section class="card"><h2>Analyzer capabilities</h2>')
+        if summary_items:
+            summary_html = " \u00b7 ".join(
+                f"<strong>{_esc(label)}:</strong> {_esc(value)}"
+                for label, value in summary_items
+            )
+            parts.append(f'<p class="muted">{summary_html}</p>')
+        if file_rows:
+            parts.append(
+                "<table><thead><tr><th>File</th><th>Language</th>"
+                "<th>Capability</th><th>Backend</th></tr></thead><tbody>"
+            )
+            for path_val, lang_name, level_val, backend_val in file_rows:
+                parts.append(
+                    f"<tr><td><code>{_esc(path_val)}</code></td>"
+                    f"<td>{_esc(lang_name)}</td>"
+                    f"<td><code>{_esc(level_val)}</code></td>"
+                    f"<td><code>{_esc(backend_val)}</code></td></tr>"
+                )
+            parts.append("</tbody></table>")
+        parts.append("</section>")
+
+    limitations = _normalized_limitations(report.analysis)
+    if limitations:
+        parts.append('<section class="card"><h2>Verification limitations</h2><ul>')
+        for item in limitations:
+            parts.append(f"<li>{_esc(item)}</li>")
+        parts.append("</ul></section>")
+
     if policy_failed and isinstance(policy_info, dict):
         parts.append('<section class="card finding error"><h2>Policy violations</h2><ul>')
         for viol in policy_info.get("violations", []):
@@ -790,6 +911,93 @@ def render_junit(report: Report) -> str:
     return '<?xml version="1.0" encoding="UTF-8"?>\n' + body + "\n"
 
 
+# ------------------------------------------------------- GitHub annotations
+
+_GITHUB_LEVEL: dict[str, str] = {"error": "error", "warning": "warning", "info": "notice"}
+
+
+def _gh_clean(value: object) -> str:
+    """Sanitize untrusted text for GitHub workflow commands while preserving CR/LF for escaping."""
+
+    if value is None:
+        return ""
+    text = str(value)
+    out: list[str] = []
+    for ch in text:
+        if ch in ("\r", "\n"):
+            out.append(ch)
+            continue
+        category = unicodedata.category(ch)
+        if ch in ("\t", "\v", "\f") or category in ("Zl", "Zp"):
+            out.append(" ")
+            continue
+        if category in ("Cc", "Cf", "Cs"):
+            continue
+        out.append(ch)
+    return "".join(out).strip(" ")
+
+
+def _gh_escape_data(value: object) -> str:
+    """Escape GitHub Actions workflow command data (% -> %25, CR -> %0D, LF -> %0A)."""
+
+    return (
+        _gh_clean(value)
+        .replace("%", "%25")
+        .replace("\r", "%0D")
+        .replace("\n", "%0A")
+    )
+
+
+def _gh_escape_property(value: object) -> str:
+    """Escape GitHub Actions workflow command property values (% -> %25, CR/LF, : -> %3A, , -> %2C)."""
+
+    return _gh_escape_data(value).replace(":", "%3A").replace(",", "%2C")
+
+
+def render_github_annotations(report: Report) -> str:
+    """Render GitHub Actions workflow commands (::error, ::warning, ::notice)."""
+
+    lines: list[str] = []
+    for finding in report.findings:
+        level = _GITHUB_LEVEL.get(finding.severity, "notice")
+        props: list[str] = []
+        if finding.file:
+            props.append(f"file={_gh_escape_property(finding.file)}")
+        if finding.line is not None and finding.line >= 1:
+            props.append(f"line={finding.line}")
+        title = f"{finding.rule}: {finding.title}"
+        props.append(f"title={_gh_escape_property(title)}")
+        body = _gh_escape_data(f"{finding.message} (Fix: {finding.fix})")
+        lines.append(f"::{level} {','.join(props)}::{body}")
+
+    rules_failed = report.analysis.get("rules_failed") if isinstance(report.analysis, dict) else None
+    if isinstance(rules_failed, list):
+        for item in rules_failed:
+            if isinstance(item, dict):
+                rule_id = item.get("rule") or "ctxproof"
+                err = item.get("error") or "rule execution failed"
+                title = _gh_escape_property(f"{rule_id}: rule execution failure")
+                lines.append(f"::warning title={title}::{_gh_escape_data(err)}")
+
+    policy_info = report.analysis.get("policy") if isinstance(report.analysis, dict) else None
+    policy_failed = (
+        isinstance(policy_info, dict)
+        and policy_info.get("external_policy_applied")
+        and not policy_info.get("passed", True)
+    )
+    if policy_failed and isinstance(policy_info, dict):
+        for viol in policy_info.get("violations", []):
+            if isinstance(viol, dict):
+                code = viol.get("code") or "POLICY"
+                msg = viol.get("message") or "policy violation"
+                title = _gh_escape_property(f"policy: {code}")
+                lines.append(f"::error title={title}::{_gh_escape_data(msg)}")
+
+    if not lines:
+        return ""
+    return "\n".join(lines) + "\n"
+
+
 # ------------------------------------------------------------------------ dispatch
 
 
@@ -815,4 +1023,6 @@ def render(
         return render_html(report)
     if fmt == "junit":
         return render_junit(report)
+    if fmt == "github":
+        return render_github_annotations(report)
     raise ValueError(f"unknown format: {fmt}")

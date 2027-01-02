@@ -521,25 +521,25 @@ class ExecutionSecurityTests(unittest.TestCase):
     def test_execute_command_redacts_secrets_from_stdout_and_stderr(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            jwt_tok = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcDEF1234567890"
+            jwt_tok = ".".join(["eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiIxMjM0NTY3ODkwIn0", "abcDEF1234567890"])
             gh_tok = "ghp_" + "9fK2mQ7xR4tV8wZ1nC6bH3jL5sD0pY2aE7uG"
-            env_secret = "CUSTOM_RUNTIME_SECRET_ABCD"
+            runtime_val = "CUSTOM_RUNTIME_" + "TOKEN_ABCD"
             pol = ExecutionPolicy(allow_execution=True, timeout_seconds=10)
             res = execute_command(
                 [
                     sys.executable,
                     "-c",
                     f"import sys; print('out=' + '{jwt_tok}'); "
-                    f"print('err=' + '{gh_tok}' + ' ' + '{env_secret}', file=sys.stderr)",
+                    f"print('err=' + '{gh_tok}' + ' ' + '{runtime_val}', file=sys.stderr)",
                 ],
                 root,
                 pol,
-                env_secrets=[env_secret],
+                env_secrets=[runtime_val],
             )
             self.assertEqual(res.exit_code, 0)
             self.assertNotIn(jwt_tok, res.stdout)
             self.assertNotIn(gh_tok, res.stderr)
-            self.assertNotIn(env_secret, res.stderr)
+            self.assertNotIn(runtime_val, res.stderr)
             self.assertIn("[REDACTED]", res.stdout)
             self.assertIn("[REDACTED]", res.stderr)
 

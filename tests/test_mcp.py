@@ -570,9 +570,9 @@ class McpToolTests(unittest.TestCase):
                 self.assertEqual(bad["error"]["code"], INVALID_PARAMS)
 
     def test_error_secret_redaction(self) -> None:
-        env_secret = "MCP_ENV_SECRET_VALUE_987654"
+        env_val = "MCP_ENV_" + "VAL_987654"
         gh_tok = "ghp_" + "9fK2mQ7xR4tV8wZ1nC6bH3jL5sD0pY2aE7uG"
-        with mock.patch.dict(os.environ, {"MCP_TEST_API_TOKEN": env_secret}):
+        with mock.patch.dict(os.environ, {"MCP_TEST_API_TOKEN": env_val}):
             secret_server = McpServer(self.repo.root)
         secret_server.handle_message({"jsonrpc": "2.0", "id": 1, "method": "initialize"})
 
@@ -584,10 +584,10 @@ class McpToolTests(unittest.TestCase):
         self.assertIn("[REDACTED]", check_tok["content"][0]["text"])
 
         check_env = secret_server.handle_message(
-            _call(3, "ctxproof_check", {"base": env_secret})
+            _call(3, "ctxproof_check", {"base": env_val})
         )["result"]
         self.assertTrue(check_env["isError"])
-        self.assertNotIn(env_secret, check_env["content"][0]["text"])
+        self.assertNotIn(env_val, check_env["content"][0]["text"])
         self.assertIn("[REDACTED]", check_env["content"][0]["text"])
 
         contract_err = secret_server.handle_message(

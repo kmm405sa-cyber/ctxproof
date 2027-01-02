@@ -372,11 +372,17 @@ def parse_contract(data: dict, *, source: str = "contract") -> Contract:
                 raise ContractError(f"{where}: 'pattern' must be a non-empty string (<= 256 chars)")
             kwargs["pattern"] = pattern
         elif kind == "scope_respected":
-            kwargs["allowed_paths"] = _validate_pattern_list(
-                raw.get("allowed_paths"), where=where, field="allowed_paths"
+            allowed_raw = raw.get("allowed_paths")
+            forbidden_raw = raw.get("forbidden_paths")
+            kwargs["allowed_paths"] = (
+                _validate_pattern_list(allowed_raw, where=where, field="allowed_paths")
+                if "allowed_paths" in raw
+                else scope_allowed
             )
-            kwargs["forbidden_paths"] = _validate_pattern_list(
-                raw.get("forbidden_paths"), where=where, field="forbidden_paths"
+            kwargs["forbidden_paths"] = (
+                _validate_pattern_list(forbidden_raw, where=where, field="forbidden_paths")
+                if "forbidden_paths" in raw
+                else scope_forbidden
             )
             if not kwargs["allowed_paths"] and not kwargs["forbidden_paths"]:
                 raise ContractError(f"{where}: 'scope_respected' requires allowed_paths and/or forbidden_paths")

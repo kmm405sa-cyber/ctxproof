@@ -68,6 +68,9 @@ _REDACTION_PATTERNS: tuple[re.Pattern[str], ...] = (
 _BEGIN_KEY_RE = re.compile(
     r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"
 )
+_ANSI_ESCAPE_RE = re.compile(
+    r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))"
+)
 
 
 class ExecutionSecurityError(Exception):
@@ -195,9 +198,10 @@ def redact_secrets(
     *,
     extra_secrets: list[str] | tuple[str, ...] = (),
 ) -> str:
-    """Scrub secret patterns, private keys, and sensitive env values from output text."""
+    """Scrub ANSI sequences, secret patterns, private keys, and env values."""
 
-    redacted = _BEGIN_KEY_RE.sub("[REDACTED_PRIVATE_KEY]", text)
+    redacted = _ANSI_ESCAPE_RE.sub("", text)
+    redacted = _BEGIN_KEY_RE.sub("[REDACTED_PRIVATE_KEY]", redacted)
     for pattern in _REDACTION_PATTERNS:
         if "([^/\\s:@]+):([^/\\s@]+)@" in pattern.pattern:
             redacted = pattern.sub(lambda m: m.group(0).replace(m.group(2), "[REDACTED]"), redacted)
@@ -464,4 +468,4 @@ def execute_command(
 def sanitize_single_line(text: str) -> str:
     """Normalize captured text for safe single-line terminal or summary display."""
 
-    return clean_inline(text)
+    return clean_inline(_ANSI_ESCAPE_RE.sub("", text))

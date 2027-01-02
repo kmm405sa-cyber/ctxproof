@@ -8,7 +8,6 @@ from . import astpy
 from .languages import (
     LEVEL_AST,
     LEVEL_DOCUMENTATION,
-    LEVEL_SYNTAX,
     LEVEL_TEXT_PATTERN,
     support_for,
 )
@@ -56,9 +55,7 @@ def extract_symbols_for_path(path: str, text: str) -> AnalyzerOutcome:
             symbols={name: None for name in names},
             note="extracted with line patterns; not a full parser",
         )
-    cap_label = "documentation-links" if (support and support.level == LEVEL_DOCUMENTATION) else (
-        "syntax-aware" if (support and support.level == LEVEL_SYNTAX) else "unsupported"
-    )
+    cap_label = "documentation-links" if (support and support.level == LEVEL_DOCUMENTATION) else "unsupported"
     return AnalyzerOutcome(
         language=lang,
         capability_level=cap_label,

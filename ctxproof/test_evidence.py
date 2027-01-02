@@ -160,14 +160,15 @@ def parse_unittest_output(text: str) -> dict[str, object] | None:
         tail = after.splitlines()
         for line in tail:
             if line.startswith(("FAILED", "OK")):
-                m = _UNITTEST_FAIL_DETAILS_RE.search(line)
-                if m:
-                    if m.group(1):
-                        failed = int(m.group(1))
-                    if m.group(2):
-                        errors = int(m.group(2))
-                    if m.group(3):
-                        skipped = int(m.group(3))
+                mf = re.search(r"\bfailures=(\d+)", line, re.IGNORECASE)
+                me = re.search(r"\berrors=(\d+)", line, re.IGNORECASE)
+                ms = re.search(r"\bskipped=(\d+)", line, re.IGNORECASE)
+                if mf:
+                    failed = int(mf.group(1))
+                if me:
+                    errors = int(me.group(1))
+                if ms:
+                    skipped = int(ms.group(1))
     passed = max(0, ran - failed - errors - skipped)
     executed = max(0, ran - skipped)
     return {

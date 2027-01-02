@@ -60,7 +60,12 @@ from .scanner import scan
 from .signing import SigningError
 from .symbol_map import build_symbol_map, query_symbol_map, render_symbol_map
 from .textsafe import clean_inline
-from .token_opt import optimize_context, render_optimized_context
+from .token_opt import (
+    DEFAULT_TOKENIZER,
+    TOKENIZER_CHOICES,
+    optimize_context,
+    render_optimized_context,
+)
 
 SUPPORTED_PROTOCOL_VERSIONS: tuple[str, ...] = ("2025-06-18", "2025-03-26", "2024-11-05")
 LATEST_PROTOCOL_VERSION = SUPPORTED_PROTOCOL_VERSIONS[0]
@@ -361,6 +366,14 @@ _TOOL_DEFINITIONS: tuple[dict[str, Any], ...] = (
                 "include_bodies": {
                     "type": "boolean",
                     "description": "Include symbol bodies when room permits (default: false).",
+                },
+                "tokenizer": {
+                    "type": "string",
+                    "enum": list(TOKENIZER_CHOICES),
+                    "description": (
+                        "Token counting mode: chars-per-4 (default heuristic), code-aware, auto, "
+                        "or optional tiktoken encoding (o200k_base, cl100k_base, p50k_base)."
+                    ),
                 },
                 "format": {
                     "type": "string",
@@ -1020,7 +1033,10 @@ class McpServer:
             return _tool_result(f"symbol map failed: {self._safe_error_text(exc)}", is_error=True)
 
     def _tool_optimize_context(self, arguments: Any) -> dict[str, Any]:
-        args = _validate_arguments(arguments, {"base", "staged", "budget", "include_bodies", "format"})
+        args = _validate_arguments(
+            arguments,
+            {"base", "staged", "budget", "include_bodies", "tokenizer", "format"},
+        )
         base, staged = _parse_diff_scope(args)
         budget_tokens = self._validate_int_range(
             args.get("budget", 4000), field="budget", min_val=64, max_val=500_000
@@ -1028,6 +1044,9 @@ class McpServer:
         include_bodies = args.get("include_bodies", False)
         if not isinstance(include_bodies, bool):
             raise _InvalidParams("include_bodies must be a boolean")
+        tokenizer = args.get("tokenizer", DEFAULT_TOKENIZER)
+        if not isinstance(tokenizer, str) or tokenizer not in TOKENIZER_CHOICES:
+            raise _InvalidParams(f"tokenizer must be one of {', '.join(TOKENIZER_CHOICES)}")
         fmt = args.get("format", "json")
         if fmt not in ("json", "markdown", "text"):
             raise _InvalidParams("format must be json, markdown or text")
@@ -1039,6 +1058,7 @@ class McpServer:
                 config=self.config,
                 budget_tokens=budget_tokens,
                 include_bodies=include_bodies,
+                tokenizer=tokenizer,
             )
             return _tool_result(render_optimized_context(opt, fmt))
         except (GitError, ConfigError, ResourceLimitError, ValueError) as exc:

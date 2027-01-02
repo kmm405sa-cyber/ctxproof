@@ -1,17 +1,17 @@
 # CTXPROOF Implementation Status
 
-Last updated: 2027-01-02 (`ctxproof` v2.3.0 release preparation on `release/v2.3.0`; full historical tracking in [V2_3_PROGRESS.md](V2_3_PROGRESS.md)).
+Last updated: 2027-01-02 (`ctxproof` v2.3.1 release preparation on `main`; full milestone ledger in [V2_3_PROGRESS.md](V2_3_PROGRESS.md)).
 
 ## Current Milestone
 
-**`ctxproof` v2.3.0 implemented and validated locally on Windows; preparing `main` merge, tag `v2.3.0`, GitHub Release, and distribution artifacts.**
-See [RELEASE_READINESS.md](RELEASE_READINESS.md) and [CHANGELOG.md](../../CHANGELOG.md) for v2.1.0–v2.3.0 evolution.
+**`ctxproof` v2.3.1 implemented and validated locally on Windows (`main`); packaging build, release tag `v2.3.1`, and GitHub Release prepared.**
+See [RELEASE_READINESS.md](RELEASE_READINESS.md), [INDEPENDENT_BENCHMARKS.md](INDEPENDENT_BENCHMARKS.md), and [CHANGELOG.md](../../CHANGELOG.md) for v2.1.0–v2.3.1 evolution.
 
-- Version: `2.3.0` (`ctxproof/__init__.py`, `pyproject.toml`).
-- Tests: **554 collected locally on Windows 11 (`CPython 3.11.1`, `.venv`)** (`550 passed, 4 Windows symlink skips, 0 failures/errors`), alongside Hypothesis fuzzing (`1,650` examples across `11` targets, `0` failures).
+- Version: `2.3.1` (`ctxproof/__init__.py`, `pyproject.toml`).
+- Tests: **560 collected locally on Windows 11 (`CPython 3.11.1`, `.venv` without `tiktoken`)** (`556 passed, 4 Windows symlink skips, 0 failures/errors`), **58 passed** (`tests.test_security`, `tests.test_token_opt`, `tests.test_mcp`, `tests.test_v23_integration`, `tests.test_benchmark_independent` with `tiktoken 0.14.0`), plus Hypothesis fuzzing (`1,650` examples across `11` targets, `0` failures).
 - Rules: **29** across **9** categories (`SP*`, `SEC*`, `DOC*`, `ROT*`, `TST*`, `AST*`, `QLT*`, `RSK*`, `DEP*`, `REPO*`), plus `INS001`–`INS006` instruction audits (`ctxproof instructions`).
-- Runtime dependencies: **0** (Python 3.11+ standard library + local `git`; optional extras `[signing]` and `[parsers]`).
-- Delivered v2.3.0 milestones (`V23-01`–`V23-11`): Tree-sitter engine (`ctxproof/treesitter_engine.py`), Repository Symbol Map (`ctxproof map`), Token Optimization Engine (`ctxproof context` / `pack`), Context Rot Detection (`ROT001`–`ROT004`, `ctxproof rot`), Agent Instructions Validator (`ctxproof instructions`), Claude Code Stop Hook (`ctxproof hook claude-stop`), Natural Language Claim Verification (`agent verify --text`, `extract-contract`), Dry-Run Docs Repair (`ctxproof docs repair`), Diff-Scoped Formatting (`ctxproof format`), 14-tool read-only MCP server, and PyInstaller native binary automation (`scripts/build_binary.py`).
+- Runtime dependencies: **0** (Python 3.11+ standard library + local `git`; optional extras `[signing]`, `[parsers]`, `[tokens]`).
+- Delivered v2.3.0–v2.3.1 milestones (`V23-01`–`V23-12`): Tree-sitter engine (`ctxproof/treesitter_engine.py`), Repository Symbol Map (`ctxproof map`), Token Optimization Engine (`ctxproof context` / `pack` with exact UTF-8 byte metrics, `code-aware`, offline-safe `auto`, and optional `ctxproof[tokens]` `tiktoken` BPE encodings), independent external OSS benchmark suite (`scripts/benchmark_independent.py` + `INDEPENDENT_BENCHMARKS.md`), Context Rot Detection (`ROT001`–`ROT004`, `ctxproof rot`), Agent Instructions Validator (`ctxproof instructions`), Claude Code Stop Hook (`ctxproof hook claude-stop`), Natural Language Claim Verification (`agent verify --text`, `extract-contract`), Dry-Run Docs Repair (`ctxproof docs repair`), Diff-Scoped Formatting (`ctxproof format`), 14-tool read-only MCP server, and PyInstaller native binary automation (`scripts/build_binary.py`).
 
 ---
 
@@ -38,7 +38,7 @@ See [RELEASE_READINESS.md](RELEASE_READINESS.md) and [CHANGELOG.md](../../CHANGE
 | P12 | Validation, benchmark, packaging, readiness record | Required | P10, P11 | done | `scripts/benchmark.py`, `scripts/check_links.py`, `TEST_RESULTS.md`, `BENCHMARK_RESULTS.md`, `RELEASE_READINESS.md` | full suite on Windows CPython 3.11.1/3.12.16/3.13.18 and Linux containers CPython 3.11.18/3.12.16/3.13.18, wheel and sdist smoke, JSON Schema validation, benchmark | all |
 | P13 | Push commits, tag `v2.0.0`, publish GitHub Release | Required | P12 | done: commits pushed to `main` without force, annotated tag `v2.0.0` pushed, GitHub Release published with wheel, sdist and `SHA256SUMS`; PyPI not attempted (no credentials) | git history and GitHub Release | - | `RELEASE_READINESS.md` |
 
-## Delivered CLI surface (v2.3.0)
+## Delivered CLI surface (v2.3.1)
 
 `check` (alias `scan`), `rules`, `explain`, `init`, `doctor`, `baseline`, `graph`,
 `impact`, `map`, `context` (alias `pack`), `rot`, `instructions` (`check`), `docs repair`,

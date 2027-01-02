@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/kmm405sa-cyber/ctxproof/main/assets/banner.png" alt="ctxproof 2.3.0 - The Independent Verification Layer for AI-Generated Code" width="100%" />
+  <img src="https://raw.githubusercontent.com/kmm405sa-cyber/ctxproof/main/assets/banner.png" alt="ctxproof 2.3.1 - The Independent Verification Layer for AI-Generated Code" width="100%" />
 </p>
 
 <p align="center">
-  <a href="https://pypi.org/project/ctxproof/"><img src="https://img.shields.io/badge/pypi-v2.3.0-10B981?style=flat-square&amp;labelColor=0B1220&amp;logo=pypi&amp;logoColor=white" alt="PyPI v2.3.0" /></a>
-  <a href="https://github.com/kmm405sa-cyber/ctxproof/releases"><img src="https://img.shields.io/badge/release-v2.3.0-2DD4BF?style=flat-square&amp;labelColor=0B1220" alt="Version v2.3.0" /></a>
+  <a href="https://pypi.org/project/ctxproof/"><img src="https://img.shields.io/badge/pypi-v2.3.1-10B981?style=flat-square&amp;labelColor=0B1220&amp;logo=pypi&amp;logoColor=white" alt="PyPI v2.3.1" /></a>
+  <a href="https://github.com/kmm405sa-cyber/ctxproof/releases"><img src="https://img.shields.io/badge/release-v2.3.1-2DD4BF?style=flat-square&amp;labelColor=0B1220" alt="Version v2.3.1" /></a>
   <a href="https://github.com/kmm405sa-cyber/ctxproof/blob/main/pyproject.toml"><img src="https://img.shields.io/badge/python-3.11%2B-38BDF8?style=flat-square&amp;labelColor=0B1220&amp;logo=python&amp;logoColor=white" alt="Python 3.11+" /></a>
   <img src="https://img.shields.io/badge/core%20dependencies-0-34D399?style=flat-square&amp;labelColor=0B1220" alt="Zero mandatory runtime dependencies" />
   <a href="https://github.com/kmm405sa-cyber/ctxproof/blob/main/SECURITY.md"><img src="https://img.shields.io/badge/network-offline-2DD4BF?style=flat-square&amp;labelColor=0B1220" alt="Offline by design" /></a>
@@ -36,7 +36,7 @@ AI coding agents write diffs rapidly and summarize their own work confidently. A
 See [docs/COMPARISON.md](docs/COMPARISON.md) for a detailed comparison alongside linters, SAST tools, secret scanners, and AI reviewers.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/kmm405sa-cyber/ctxproof/main/assets/architecture.png" alt="ctxproof 2.3.0 architecture: git diff inputs, Tree-sitter & lexer symbol map, token optimization, 29 rules including context rot, instruction validation, Claude Stop hooks, signed evidence bundles, and 14 read-only MCP tools" width="100%" />
+  <img src="https://raw.githubusercontent.com/kmm405sa-cyber/ctxproof/main/assets/architecture.png" alt="ctxproof 2.3.1 architecture: git diff inputs, Tree-sitter & lexer symbol map, exact-byte & BPE token optimization, 29 rules including context rot, instruction validation, Claude Stop hooks, signed evidence bundles, and 14 read-only MCP tools" width="100%" />
 </p>
 
 ---
@@ -52,7 +52,8 @@ python -m pip install ctxproof
 # Optional extras:
 python -m pip install 'ctxproof[signing]'   # Ed25519 signing/verification (cryptography>=42.0)
 python -m pip install 'ctxproof[parsers]'   # Optional Tree-sitter detection (tree-sitter>=0.22)
-python -m pip install 'ctxproof[all]'       # Both signing and parsers extras
+python -m pip install 'ctxproof[tokens]'    # Exact BPE token counting via tiktoken (o200k_base, cl100k_base, p50k_base)
+python -m pip install 'ctxproof[all]'       # Signing, parsers, and exact tokenizer extras
 
 # Or run directly from a local source checkout without installing
 git clone https://github.com/kmm405sa-cyber/ctxproof.git
@@ -74,6 +75,8 @@ ctxproof rules
 # 2. Index symbols and pack token-bounded verification context
 ctxproof map --symbol verify --format json
 ctxproof context --budget 4000 --format markdown
+ctxproof context --budget 4000 --tokenizer code-aware --format json
+ctxproof context --budget 4000 --tokenizer o200k_base --format json   # requires ctxproof[tokens]
 
 # 3. Verify TOML contracts or natural-language claims, preview doc/format repairs, and install hooks
 ctxproof agent template -o .ctxproof-contract.toml
@@ -93,7 +96,7 @@ ctxproof evidence verify-bundle .ctxproof/proof-bundle.zip
 Example `ctxproof check` output on a modified Python module with a TODO marker, no matching test, and no documentation change:
 
 ```text
-ctxproof v2.3.0 · independent verification
+ctxproof v2.3.1 · independent verification
 
   Repository demo
   Diff       working tree vs HEAD
@@ -120,18 +123,37 @@ ctxproof v2.3.0 · independent verification
 The default threshold is `error` (exit `0`). Passing `--profile strict` or `--fail-on warning` exits `1` without changing the measured findings.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/kmm405sa-cyber/ctxproof/main/assets/demo.png" alt="ctxproof 2.3.0 terminal output showing findings, risk assessment, score, and FAIL result" width="82%" />
+  <img src="https://raw.githubusercontent.com/kmm405sa-cyber/ctxproof/main/assets/demo.png" alt="ctxproof 2.3.1 terminal output showing findings, risk assessment, score, and FAIL result" width="82%" />
 </p>
 
 ---
 
-## v2.3.0 feature matrix
+## Independent external benchmarks (`v2.3.1`)
 
-| Capability | v2.3.0 Scope | Highlights |
+Evaluated across **5 pinned third-party open-source repositories** (`pallets/click`, `psf/requests`, `go-chi/chi`, `sindresorhus/ky`, and `BurntSushi/ripgrep` — `824` tracked files, `207` changed files, `5,361` indexed symbols) using [`scripts/benchmark_independent.py`](scripts/benchmark_independent.py) with `tiktoken 0.14.0` exact verification on Windows 11 (`AMD64`, Python `3.11.1`):
+
+| Repository | Lang | Scan Cold -> Warm (ms) | Candidate Byte Reduction | Strict Raw `o200k_base` Tokens | Packed `o200k_base` Tokens (`--tokenizer o200k_base`) | Exact BPE Reduction |
+|---|---|---:|---:|---:|---:|---:|
+| [`pallets/click`](https://github.com/pallets/click) | Python | `11,643.6` -> `3,333.7` (`3.49x`) | **`98.59%`** | `227,779` | `3,995` | **`98.25%`** |
+| [`psf/requests`](https://github.com/psf/requests) | Python | `1,969.8` -> `1,377.6` (`1.43x`) | **`96.46%`** | `28,423` | `1,720` | **`93.95%`** |
+| [`go-chi/chi`](https://github.com/go-chi/chi) | Go | `3,847.3` -> `1,435.9` (`2.68x`) | **`92.97%`** | `53,613` | `3,994` | **`92.55%`** |
+| [`sindresorhus/ky`](https://github.com/sindresorhus/ky) | TS | `15,565.1` -> `2,106.9` (`7.39x`) | **`96.73%`** | `124,952` | `3,995` | **`96.80%`** |
+| [`BurntSushi/ripgrep`](https://github.com/BurntSushi/ripgrep) | Rust | `7,940.1` -> `1,959.4` (`4.05x`) | **`98.45%`** | `241,608` | `4,020` | **`98.34%`** |
+
+- **Mean packed payload reduction (5 external repos):** **`96.64%`** UTF-8 candidate bytes saved (`92.97%`–`98.59%`) and **`95.98%`** exact `o200k_base` BPE tokens saved vs. strict raw changed files (`92.55%`–`98.34%`).
+- **Why exact bytes & optional `tiktoken` matter:** Heuristics (`chars-per-4`) remain offline with zero dependencies, yet undercount dense Rust/Go code by `-17.5%` to `-23.2%` vs. `o200k_base` and `-42.4%` on multilingual UTF-8 vs. `cl100k_base`, while `cl100k_base` and `o200k_base` themselves diverge by `1.597x` on non-ASCII text. `ctxproof` therefore always reports **exact UTF-8 byte metrics** (`byte_reduction_percent`), provides a `--tokenizer code-aware` heuristic, and supports `--tokenizer o200k_base|cl100k_base|p50k_base|auto` via `ctxproof[tokens]`.
+
+See [docs/engineering/INDEPENDENT_BENCHMARKS.md](docs/engineering/INDEPENDENT_BENCHMARKS.md) and [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for methodology, omitted-index caveats, and raw JSON metrics.
+
+---
+
+## v2.3.1 feature matrix
+
+| Capability | v2.3.1 Scope | Highlights |
 |---|---|---|
 | **Deterministic rules** | **29 rules** across 9 categories | Adds `ROT001`–`ROT004` context rot detection alongside `SP001`–`SP003`, `SEC001`–`SEC002`, `DOC001`–`DOC005`, `TST001`–`TST004`, `AST001`–`AST004`, `QLT001`–`QLT003`, `RSK001`, `DEP001`–`DEP002`, `REPO001` |
 | **Syntax & Tree-sitter engine** | **16 languages** (`ast-aware` + `syntax-aware`) | Python stdlib `ast` + optional `tree-sitter>=0.22` CST engine (`ctxproof[parsers]`) across 14 language packages with bounded iterative traversal and deterministic `ctxproof-lexer-v1` fallback |
-| **Repository Symbol Map & Token Optimizer** | Cached index + budget packing | `ctxproof map` indexes qualified declarations, signatures, imports, and dependents; `ctxproof context` (`pack`) prioritizes findings, diffs, symbols, and impact within `--budget` (`chars-per-4` offline estimator) with explicit `omitted` tracking |
+| **Repository Symbol Map & Token Optimizer** | Cached index + exact byte/BPE packing | `ctxproof map` indexes qualified declarations, signatures, imports, and dependents; `ctxproof context` (`pack`) reports exact UTF-8 byte savings (`byte_reduction_percent`) alongside `chars-per-4`, calibrated `code-aware`, offline-safe `auto`, or exact BPE tokenizers (`o200k_base`, `cl100k_base`, `p50k_base` via `ctxproof[tokens]`) and explicit `omitted` tracking |
 | **Context Rot & Instruction Hygiene** | `ROT001`–`ROT004` + `INS001`–`INS006` | Audits docs, `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.cursorrules`, and `.claude/settings*.json` for stale paths/symbols/scripts, leaked secrets, dangerous bypasses, and cross-file conflicts |
 | **Claude Code Stop Hook & NL Claims** | Loop-safe hook + prose verification | `ctxproof hook claude-stop` / `install-claude` implements Claude Code's `Stop` protocol passively with `--max-blocks`; `ctxproof agent verify --text` and `extract-contract` verify natural-language summaries deterministically offline (`UNVERIFIABLE` for subjective prose) |
 | **Safe Doc Repair & Diff Formatting** | Preview-first (`--dry-run` / `--check`) | `ctxproof docs repair` fixes renamed links & 1-to-1 symbol renames cleanly; `ctxproof format` scopes whitespace/newline normalization solely to changed diff lines (opt-in `--apply`; external tools require `--allow-tools`) |
@@ -267,7 +289,7 @@ See [docs/AGENT_WORKFLOW.md](docs/AGENT_WORKFLOW.md), [docs/EVIDENCE.md](docs/EV
 | `ctxproof rules [--json]` | List all 29 deterministic rules with severity, category, confidence, and title |
 | `ctxproof explain RULE_ID` | Show summary, fix guidance, and suppression syntax for one rule |
 | `ctxproof map [--symbol Q] [--path Q]` | Build or query the cached multi-language Repository Symbol Map (`text`, `json`, `markdown`) |
-| `ctxproof context [--budget N]` (alias `pack`) | Rank and pack findings, compact diffs, affected symbol signatures, and impact metadata within a token budget |
+| `ctxproof context [--budget N] [--tokenizer MODE]` (alias `pack`) | Rank and pack findings, compact diffs, affected symbol signatures, and impact metadata with exact UTF-8 byte metrics and selectable heuristic or `tiktoken` (`ctxproof[tokens]`) token counting |
 | `ctxproof rot [--repo | --base REF]` | Detect context rot (`ROT001`–`ROT004`) across docs, instructions, and manifests |
 | `ctxproof instructions [check]` | Validate agent instruction files (`AGENTS.md`, `CLAUDE.md`, rules) for secrets, bypasses, dead paths, and conflicts |
 | `ctxproof docs repair [--dry-run | --apply]` | Preview or safely write deterministic Markdown link and 1-to-1 symbol rename repairs |
@@ -340,10 +362,11 @@ See [docs/MCP.md](docs/MCP.md) for schemas and [docs/AGENT_INTEGRATIONS.md](docs
 - **CI templates:** [action.yml](action.yml), [.github/workflows/ctxproof-reusable.yml](.github/workflows/ctxproof-reusable.yml), [examples/github-actions.yml](examples/github-actions.yml), [examples/gitlab-ci.yml](examples/gitlab-ci.yml), [examples/pre-commit-config.yaml](examples/pre-commit-config.yaml), and multi-provider CI templates under [examples/ci/](examples/ci/) (supporting `--annotations github` workflow annotations).
 - **Policy templates:** [examples/policies/](examples/policies/) contains curated strict, security, agent, and supply-chain starter policies.
 - **Static docs site & roadmap:** browse [docs/site/index.html](docs/site/index.html) and [docs/VSCODE_ROADMAP.md](docs/VSCODE_ROADMAP.md).
-- **Migration:** upgrading from v2.0.0–v2.2.0? Read [docs/MIGRATION.md](docs/MIGRATION.md).
+- **Migration:** upgrading from v2.0.0–v2.3.0? Read [docs/MIGRATION.md](docs/MIGRATION.md).
 
 | Document | Contents |
 |---|---|
+| [docs/engineering/INDEPENDENT_BENCHMARKS.md](docs/engineering/INDEPENDENT_BENCHMARKS.md) | Reproducible measurements across 5 external OSS repos, exact UTF-8 byte savings, and cross-model `tiktoken` variance |
 | [docs/AGENT_INTEGRATIONS.md](docs/AGENT_INTEGRATIONS.md) | Setup guides for Claude Code, Codex, Cursor, Copilot, Gemini CLI, Cline, Roo Code, and Aider |
 | [docs/COMPARISON.md](docs/COMPARISON.md) | Detailed comparison with linters, SAST scanners, secret scanners, and AI reviewers |
 | [docs/MIGRATION.md](docs/MIGRATION.md) | Migrating safely from v2.0.0 -> v2.1.0 -> v2.2.0 -> v2.3.0 |
@@ -379,7 +402,8 @@ See [docs/MCP.md](docs/MCP.md) for schemas and [docs/AGENT_INTEGRATIONS.md](docs
 - **Heuristic rules & dependency hygiene:** Pattern rules can miss obfuscated payloads and can flag synthetic test strings (use reviewed `[[ctxproof.suppress]]` with expiry). `DEP002` and policy package checks inspect manifest text signals offline; `ctxproof` never queries online CVE databases.
 - **Execution isolation boundaries:** Strong kernel namespace/network isolation requires Linux `bwrap`/`firejail` or supported rootless containers (`--require-sandbox` fails closed when unavailable). Windows Job Objects and POSIX `rlimit` bound process resources without full filesystem/network virtualization.
 - **Integrity vs. cryptographic authenticity:** Unsigned SHA-256 manifests and bundles verify state binding and integrity only. Use Ed25519 signing (`ctxproof[signing]`) with an explicit trust store and `--require-signature` when cryptographic signer authentication is needed.
-- **Deferred beyond v2.3.0:** Local web GUI, VS Code extension (see [docs/VSCODE_ROADMAP.md](docs/VSCODE_ROADMAP.md)), GitHub App, interprocedural whole-program taint engines, and online vulnerability lookup.
+- **Token accounting across models:** `ctxproof context` always measures exact UTF-8 bytes (`baseline_bytes`, `optimized_bytes`, `saved_bytes`, `byte_reduction_percent`). Default `--tokenizer chars-per-4` and `--tokenizer code-aware` are fast deterministic heuristics; exact OpenAI BPE counts require optional `ctxproof[tokens]` (`tiktoken`), while `ctxproof map --budget` and `ctxproof instructions --max-tokens-warning` use `chars-per-4` estimates.
+- **Deferred beyond v2.3.1:** Local web GUI, VS Code extension (see [docs/VSCODE_ROADMAP.md](docs/VSCODE_ROADMAP.md)), GitHub App, interprocedural whole-program taint engines, and online vulnerability lookup.
 
 ---
 

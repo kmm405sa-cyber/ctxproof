@@ -12,7 +12,7 @@ body:
     attributes:
       label: ctxproof version
       description: Output of `ctxproof --version`.
-      placeholder: "ctxproof 2.3.0"
+      placeholder: "ctxproof 2.3.1"
     validations:
       required: true
   - type: input

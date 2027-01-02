@@ -6,6 +6,18 @@ contracts.
 
 ---
 
+## Migrating from CTXPROOF v2.3.0 to v2.3.1
+
+`ctxproof` v2.3.1 is a drop-in patch release preserving full compatibility with v2.3.0 configs, contracts, schemas, and exit codes:
+
+1. **Exact byte & optional BPE token measurement in `ctxproof context` (`pack`):**
+   - `optimize_context` continues defaulting to `tokenizer="chars-per-4"` (`Dependencies = []`) so existing CLI calls keep working offline with zero extra packages.
+   - Outputs now include exact model-agnostic UTF-8 byte counters (`baseline_bytes`, `optimized_bytes`, `saved_bytes`, `byte_reduction_percent`), a calibrated zero-dep `--tokenizer code-aware` mode, explicit cross-model variance disclaimers (`estimator_note`), and exact BPE support (`o200k_base`, `cl100k_base`, `p50k_base`, or offline-safe `auto`) via `pip install "ctxproof[tokens]"`.
+2. **Independent external OSS benchmarks (`docs/engineering/INDEPENDENT_BENCHMARKS.md`):**
+   - Added [`scripts/benchmark_independent.py`](../scripts/benchmark_independent.py) measuring cold/warm latency, peak heap, byte reduction, and exact `tiktoken` savings across 5 pinned external open-source repos (`pallets/click`, `psf/requests`, `go-chi/chi`, `sindresorhus/ky`, `BurntSushi/ripgrep`).
+
+---
+
 ## Migrating from CTXPROOF v2.2.0 to v2.3.0
 
 `ctxproof` v2.3.0 is a non-breaking additive feature release. Existing CLI

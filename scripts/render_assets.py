@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render high-resolution v2.3.0 dark-theme PNG assets for README and docs.
+"""Render high-resolution v2.3.1 dark-theme PNG assets for README and docs.
 
 Generates:
   - assets/banner.png
@@ -180,7 +180,7 @@ def render_banner(out_path: Path, fonts: Fonts) -> None:
     # Top badges
     bx, by = 64, 52
     for label, col, outl in (
-        ("v2.3.0", TEAL, BORDER_TEAL),
+        ("v2.3.1", TEAL, BORDER_TEAL),
         ("MIT", TEXT, BORDER),
         ("ZERO MANDATORY DEPS", TEXT, BORDER),
         ("OFFLINE FIRST", TEXT, BORDER),
@@ -208,7 +208,7 @@ def render_banner(out_path: Path, fonts: Fonts) -> None:
     # Two tidy rows of feature pills for exact v2.3.0 highlights
     row1 = [
         ("29 rules (incl. ROT001-004)", BLUE),
-        ("Symbol Map + Token Opt", YELLOW),
+        ("Symbol Map + Exact Bytes", YELLOW),
         ("Tree-sitter + 16 lexers", INDIGO),
     ]
     row2 = [
@@ -228,7 +228,7 @@ def render_banner(out_path: Path, fonts: Fonts) -> None:
     draw.rounded_rectangle([tx, ty, tx + tw, ty + th], radius=16, fill=CARD_BG, outline=BORDER, width=2)
     draw.line([(tx, ty + 44), (tx + tw, ty + 44)], fill=BORDER, width=2)
     _draw_traffic_lights(draw, tx + 20, ty + 16)
-    draw.text((tx + tw - 155, ty + 14), "ctxproof v2.3.0", font=fonts.mono_sm, fill=MUTED)
+    draw.text((tx + tw - 155, ty + 14), "ctxproof v2.3.1", font=fonts.mono_sm, fill=MUTED)
 
     draw.text((tx + 24, ty + 64), "$ ctxproof agent verify --contract task.toml --run-checks", font=fonts.mono_sm, fill=TEXT)
 
@@ -283,7 +283,7 @@ def render_architecture(out_path: Path, fonts: Fonts) -> None:
         font=fonts.body,
         fill=MUTED,
     )
-    _draw_pill(draw, w - 220, 44, "ctxproof v2.3.0", fonts.mono_sm, text_color=TEAL, outline=BORDER_TEAL)
+    _draw_pill(draw, w - 220, 44, "ctxproof v2.3.1", fonts.mono_sm, text_color=TEAL, outline=BORDER_TEAL)
 
     # Column headers
     col_specs = [
@@ -447,7 +447,7 @@ def render_demo(out_path: Path, fonts: Fonts) -> None:
     y = my + 80
     draw.text((lx, y), "ctxproof", font=fonts.mono_lg, fill=CYAN)
     cw, _ = _text_size(draw, "ctxproof", fonts.mono_lg)
-    draw.text((lx + cw + 12, y + 1), "v2.3.0 · independent verification", font=fonts.mono, fill=MUTED)
+    draw.text((lx + cw + 12, y + 1), "v2.3.1 · independent verification", font=fonts.mono, fill=MUTED)
     y += 50
 
     for k, v in (
@@ -532,7 +532,7 @@ def render_demo(out_path: Path, fonts: Fonts) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Render v2.3.0 PNG visual assets for ctxproof.")
+    parser = argparse.ArgumentParser(description="Render v2.3.1 PNG visual assets for ctxproof.")
     parser.add_argument("--out-dir", default=str(ROOT / "assets"), help="Output directory for PNG assets.")
     args = parser.parse_args(argv)
 

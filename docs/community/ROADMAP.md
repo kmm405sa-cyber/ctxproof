@@ -1,8 +1,8 @@
 # `ctxproof` Roadmap (`v2.4+`)
 
-This roadmap outlines planned engineering directions beyond `ctxproof` v2.3.0. Items listed here are transparent plans and design priorities — not guaranteed release dates or feature promises.
+This roadmap outlines planned engineering directions beyond `ctxproof` v2.3.1. Items listed here are transparent plans and design priorities — not guaranteed release dates or feature promises.
 
-For the current `v2.3.0` baseline (29 deterministic rules including `ROT001`–`ROT004`, Python stdlib AST + optional multi-language Tree-sitter CST engine + 16-language lexical parser matrix, Repository Symbol Map, Token Optimization Engine, Agent Instructions Validator, Claude Code Stop Hook, offline NL Claim Verification, preview-first Documentation Repair & Diff-Scoped Formatting, PyInstaller native binary packaging, 14 read-only MCP tools, and signed evidence bundles), see [the Architecture Guide](../ARCHITECTURE.md) and [the Engineering Report](../REPORT.md).
+For the current `v2.3.1` baseline (29 deterministic rules including `ROT001`–`ROT004`, Python stdlib AST + optional multi-language Tree-sitter CST engine + 16-language lexical parser matrix, Repository Symbol Map, Token Optimization Engine with exact UTF-8 byte tracking & optional `ctxproof[tokens]` `tiktoken` support, independent benchmarks across 5 pinned external OSS repos, Agent Instructions Validator, Claude Code Stop Hook, offline NL Claim Verification, preview-first Documentation Repair & Diff-Scoped Formatting, PyInstaller native binary packaging, 14 read-only MCP tools, and signed evidence bundles), see [the Architecture Guide](../ARCHITECTURE.md), [the Independent Benchmarks Report](../engineering/INDEPENDENT_BENCHMARKS.md), and [the Engineering Report](../REPORT.md).
 
 ---
 

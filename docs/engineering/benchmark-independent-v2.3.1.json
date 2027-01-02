@@ -1,0 +1,1498 @@
+{
+  "schema": 1,
+  "environment": {
+    "ctxproof_version": "2.3.1",
+    "timestamp_utc": "2027-01-02T17:05:27Z",
+    "platform": "Windows-10-10.0.26300-SP0",
+    "system": "Windows",
+    "machine": "AMD64",
+    "python_version": "3.11.1",
+    "cpu_count": 16,
+    "git_version": "git version 2.56.1.windows.1",
+    "tiktoken_version": "0.14.0",
+    "available_tokenizers": {
+      "default": "chars-per-4",
+      "choices": [
+        "auto",
+        "chars-per-4",
+        "code-aware",
+        "o200k_base",
+        "cl100k_base",
+        "p50k_base"
+      ],
+      "heuristic": [
+        "chars-per-4",
+        "code-aware"
+      ],
+      "exact_bpe": [
+        "o200k_base",
+        "cl100k_base",
+        "p50k_base"
+      ],
+      "tiktoken_available": true,
+      "tiktoken_cache_present": true
+    }
+  },
+  "methodology": {
+    "iterations_per_measurement": 3,
+    "budget_tokens": 4000,
+    "git_clones_reused_dir": "C:\\Users\\Riv0L\\.cache\\ctxproof-bench-repos",
+    "note": "Cold scans clear VerificationCache before every measured iteration; warm scans reuse a populated cache directory. Byte reduction compares exact UTF-8 bytes of packed payload against naive concatenation of non-deleted changed files."
+  },
+  "summary": {
+    "external_repo_count": 5,
+    "external_total_tracked_files": 824,
+    "external_total_changed_files": 207,
+    "external_total_symbols": 5361,
+    "external_byte_reduction_percent_range": [
+      92.97,
+      98.59
+    ],
+    "external_byte_reduction_percent_mean": 96.64,
+    "external_o200k_reduction_percent_range": [
+      92.55,
+      98.34
+    ],
+    "external_o200k_reduction_percent_mean": 95.98
+  },
+  "tokenizer_accuracy": {
+    "exact_bpe_evaluated": true,
+    "available_tokenizers": {
+      "default": "chars-per-4",
+      "choices": [
+        "auto",
+        "chars-per-4",
+        "code-aware",
+        "o200k_base",
+        "cl100k_base",
+        "p50k_base"
+      ],
+      "heuristic": [
+        "chars-per-4",
+        "code-aware"
+      ],
+      "exact_bpe": [
+        "o200k_base",
+        "cl100k_base",
+        "p50k_base"
+      ],
+      "tiktoken_available": true,
+      "tiktoken_cache_present": true
+    },
+    "samples": [
+      {
+        "id": "python_module",
+        "label": "Python AST module",
+        "utf8_bytes": 692,
+        "chars": 692,
+        "chars_per_4": 173,
+        "code_aware": 194,
+        "exact": {
+          "o200k_base": 159,
+          "cl100k_base": 158,
+          "p50k_base": 201
+        },
+        "chars_per_4_error_vs_o200k_pct": 8.81,
+        "code_aware_error_vs_o200k_pct": 22.01,
+        "chars_per_4_error_vs_cl100k_pct": 9.49,
+        "code_aware_error_vs_cl100k_pct": 22.78,
+        "cl100k_over_o200k_ratio": 0.994
+      },
+      {
+        "id": "go_router",
+        "label": "Go HTTP middleware",
+        "utf8_bytes": 430,
+        "chars": 430,
+        "chars_per_4": 108,
+        "code_aware": 119,
+        "exact": {
+          "o200k_base": 109,
+          "cl100k_base": 106,
+          "p50k_base": 157
+        },
+        "chars_per_4_error_vs_o200k_pct": -0.92,
+        "code_aware_error_vs_o200k_pct": 9.17,
+        "chars_per_4_error_vs_cl100k_pct": 1.89,
+        "code_aware_error_vs_cl100k_pct": 12.26,
+        "cl100k_over_o200k_ratio": 0.972
+      },
+      {
+        "id": "typescript_client",
+        "label": "TypeScript async client",
+        "utf8_bytes": 791,
+        "chars": 791,
+        "chars_per_4": 198,
+        "code_aware": 203,
+        "exact": {
+          "o200k_base": 171,
+          "cl100k_base": 167,
+          "p50k_base": 229
+        },
+        "chars_per_4_error_vs_o200k_pct": 15.79,
+        "code_aware_error_vs_o200k_pct": 18.71,
+        "chars_per_4_error_vs_cl100k_pct": 18.56,
+        "code_aware_error_vs_cl100k_pct": 21.56,
+        "cl100k_over_o200k_ratio": 0.977
+      },
+      {
+        "id": "json_manifest",
+        "label": "JSON evidence manifest",
+        "utf8_bytes": 597,
+        "chars": 597,
+        "chars_per_4": 150,
+        "code_aware": 155,
+        "exact": {
+          "o200k_base": 167,
+          "cl100k_base": 167,
+          "p50k_base": 222
+        },
+        "chars_per_4_error_vs_o200k_pct": -10.18,
+        "code_aware_error_vs_o200k_pct": -7.19,
+        "chars_per_4_error_vs_cl100k_pct": -10.18,
+        "code_aware_error_vs_cl100k_pct": -7.19,
+        "cl100k_over_o200k_ratio": 1.0
+      },
+      {
+        "id": "markdown_docs",
+        "label": "English technical documentation",
+        "utf8_bytes": 428,
+        "chars": 428,
+        "chars_per_4": 107,
+        "code_aware": 114,
+        "exact": {
+          "o200k_base": 88,
+          "cl100k_base": 89,
+          "p50k_base": 108
+        },
+        "chars_per_4_error_vs_o200k_pct": 21.59,
+        "code_aware_error_vs_o200k_pct": 29.55,
+        "chars_per_4_error_vs_cl100k_pct": 20.22,
+        "code_aware_error_vs_cl100k_pct": 28.09,
+        "cl100k_over_o200k_ratio": 1.011
+      },
+      {
+        "id": "multilingual_utf8",
+        "label": "Multilingual UTF-8 prose and comments",
+        "utf8_bytes": 328,
+        "chars": 226,
+        "chars_per_4": 57,
+        "code_aware": 114,
+        "exact": {
+          "o200k_base": 62,
+          "cl100k_base": 99,
+          "p50k_base": 143
+        },
+        "chars_per_4_error_vs_o200k_pct": -8.06,
+        "code_aware_error_vs_o200k_pct": 83.87,
+        "chars_per_4_error_vs_cl100k_pct": -42.42,
+        "code_aware_error_vs_cl100k_pct": 15.15,
+        "cl100k_over_o200k_ratio": 1.597
+      }
+    ]
+  },
+  "repositories": [
+    {
+      "name": "pallets/click",
+      "url": "https://github.com/pallets/click.git",
+      "language": "Python",
+      "external": true,
+      "range_spec": "4f776f287abe8ccccad8085ecfd8e1dbf33466f0..fb0a8e1a6283e5267478120a6cc0a01909fff3b0",
+      "base_sha": "4f776f287abe8ccccad8085ecfd8e1dbf33466f0",
+      "head_sha": "fb0a8e1a6283e5267478120a6cc0a01909fff3b0",
+      "tracked_files": 234,
+      "changed_files": 124,
+      "baseline_changed_files_utf8_bytes": 961117,
+      "scan": {
+        "cold": {
+          "median_ms": 11643.57,
+          "min_ms": 11582.72,
+          "max_ms": 11704.77,
+          "mean_ms": 11643.69
+        },
+        "warm": {
+          "median_ms": 3333.7,
+          "min_ms": 3327.02,
+          "max_ms": 3336.25,
+          "mean_ms": 3332.32
+        },
+        "speedup": 3.49,
+        "warm_cache_hits": 102,
+        "peak_memory_mb": 68.79,
+        "findings": 55,
+        "coverage_complete": true
+      },
+      "symbol_map": {
+        "cold": {
+          "median_ms": 1073.59,
+          "min_ms": 1067.39,
+          "max_ms": 1141.67,
+          "mean_ms": 1094.22
+        },
+        "warm": {
+          "median_ms": 747.15,
+          "min_ms": 745.03,
+          "max_ms": 763.89,
+          "mean_ms": 752.02
+        },
+        "speedup": 1.44,
+        "indexed_files": 146,
+        "total_symbols": 1552,
+        "backends": {
+          "ctxproof-lexer-v1": 1,
+          "python-stdlib-ast": 145
+        }
+      },
+      "context_rot": {
+        "timing": {
+          "median_ms": 631.67,
+          "min_ms": 620.83,
+          "max_ms": 649.79,
+          "mean_ms": 634.1
+        },
+        "issues": 2,
+        "files_checked": 42
+      },
+      "instructions": {
+        "timing": {
+          "median_ms": 241.54,
+          "min_ms": 236.95,
+          "max_ms": 248.12,
+          "mean_ms": 242.2
+        },
+        "files_scanned": 0,
+        "findings": 0
+      },
+      "context_packing": {
+        "chars-per-4": {
+          "timing": {
+            "median_ms": 2821.79,
+            "min_ms": 2809.17,
+            "max_ms": 2824.72,
+            "mean_ms": 2818.56
+          },
+          "exact_tokenizer": false,
+          "budget_tokens": 4000,
+          "baseline_tokens_reported": 281560,
+          "packed_tokens_reported": 3990,
+          "token_reduction_percent": 98.58,
+          "baseline_bytes": 1126269,
+          "packed_bytes": 15851,
+          "saved_bytes": 1110418,
+          "byte_reduction_percent": 98.59,
+          "rendered_markdown_bytes": 100312,
+          "items_packed": 74,
+          "items_omitted": 531,
+          "exact_bpe_cross_check": {
+            "o200k_base": {
+              "baseline_tokens": 227779,
+              "packed_payload_tokens": 3971,
+              "rendered_markdown_tokens": 28851,
+              "exact_payload_reduction_percent": 98.26,
+              "reported_error_vs_payload_percent": 0.48
+            },
+            "cl100k_base": {
+              "baseline_tokens": 226278,
+              "packed_payload_tokens": 3928,
+              "rendered_markdown_tokens": 28674,
+              "exact_payload_reduction_percent": 98.26,
+              "reported_error_vs_payload_percent": 1.58
+            }
+          }
+        },
+        "code-aware": {
+          "timing": {
+            "median_ms": 3079.06,
+            "min_ms": 3072.68,
+            "max_ms": 3087.62,
+            "mean_ms": 3079.79
+          },
+          "exact_tokenizer": false,
+          "budget_tokens": 4000,
+          "baseline_tokens_reported": 295229,
+          "packed_tokens_reported": 3998,
+          "token_reduction_percent": 98.65,
+          "baseline_bytes": 1126269,
+          "packed_bytes": 14741,
+          "saved_bytes": 1111528,
+          "byte_reduction_percent": 98.69,
+          "rendered_markdown_bytes": 99200,
+          "items_packed": 74,
+          "items_omitted": 531,
+          "exact_bpe_cross_check": {
+            "o200k_base": {
+              "baseline_tokens": 227779,
+              "packed_payload_tokens": 3712,
+              "rendered_markdown_tokens": 28584,
+              "exact_payload_reduction_percent": 98.37,
+              "reported_error_vs_payload_percent": 7.7
+            },
+            "cl100k_base": {
+              "baseline_tokens": 226278,
+              "packed_payload_tokens": 3673,
+              "rendered_markdown_tokens": 28411,
+              "exact_payload_reduction_percent": 98.38,
+              "reported_error_vs_payload_percent": 8.85
+            }
+          }
+        },
+        "o200k_base": {
+          "timing": {
+            "median_ms": 2891.9,
+            "min_ms": 2880.17,
+            "max_ms": 2901.42,
+            "mean_ms": 2891.16
+          },
+          "exact_tokenizer": true,
+          "budget_tokens": 4000,
+          "baseline_tokens_reported": 264863,
+          "packed_tokens_reported": 3994,
+          "token_reduction_percent": 98.49,
+          "baseline_bytes": 1126269,
+          "packed_bytes": 15961,
+          "saved_bytes": 1110308,
+          "byte_reduction_percent": 98.58,
+          "rendered_markdown_bytes": 100399,
+          "items_packed": 74,
+          "items_omitted": 531,
+          "exact_bpe_cross_check": {
+            "o200k_base": {
+              "baseline_tokens": 227779,
+              "packed_payload_tokens": 3995,
+              "rendered_markdown_tokens": 28869,
+              "exact_payload_reduction_percent": 98.25,
+              "reported_error_vs_payload_percent": -0.03
+            },
+            "cl100k_base": {
+              "baseline_tokens": 226278,
+              "packed_payload_tokens": 3952,
+              "rendered_markdown_tokens": 28690,
+              "exact_payload_reduction_percent": 98.25,
+              "reported_error_vs_payload_percent": 1.06
+            }
+          }
+        },
+        "cl100k_base": {
+          "timing": {
+            "median_ms": 2925.77,
+            "min_ms": 2911.11,
+            "max_ms": 2939.55,
+            "mean_ms": 2925.48
+          },
+          "exact_tokenizer": true,
+          "budget_tokens": 4000,
+          "baseline_tokens_reported": 263218,
+          "packed_tokens_reported": 4000,
+          "token_reduction_percent": 98.48,
+          "baseline_bytes": 1126269,
+          "packed_bytes": 16113,
+          "saved_bytes": 1110156,
+          "byte_reduction_percent": 98.57,
+          "rendered_markdown_bytes": 100545,
+          "items_packed": 76,
+          "items_omitted": 529,
+          "exact_bpe_cross_check": {
+            "o200k_base": {
+              "baseline_tokens": 227779,
+              "packed_payload_tokens": 4046,
+              "rendered_markdown_tokens": 28915,
+              "exact_payload_reduction_percent": 98.22,
+              "reported_error_vs_payload_percent": -1.14
+            },
+            "cl100k_base": {
+              "baseline_tokens": 226278,
+              "packed_payload_tokens": 4001,
+              "rendered_markdown_tokens": 28734,
+              "exact_payload_reduction_percent": 98.23,
+              "reported_error_vs_payload_percent": -0.02
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "psf/requests",
+      "url": "https://github.com/psf/requests.git",
+      "language": "Python",
+      "external": true,
+      "range_spec": "3c7baaa05ab4aa49cc819ce3a819d260de19c157..c184a0aa7339f34552864ca8adcd1b9b5191e9ea",
+      "base_sha": "3c7baaa05ab4aa49cc819ce3a819d260de19c157",
+      "head_sha": "c184a0aa7339f34552864ca8adcd1b9b5191e9ea",
+      "tracked_files": 130,
+      "changed_files": 9,
+      "baseline_changed_files_utf8_bytes": 120499,
+      "scan": {
+        "cold": {
+          "median_ms": 1969.84,
+          "min_ms": 1950.25,
+          "max_ms": 1976.18,
+          "mean_ms": 1965.42
+        },
+        "warm": {
+          "median_ms": 1377.61,
+          "min_ms": 1373.0,
+          "max_ms": 1392.13,
+          "mean_ms": 1380.91
+        },
+        "speedup": 1.43,
+        "warm_cache_hits": 3,
+        "peak_memory_mb": 64.43,
+        "findings": 2,
+        "coverage_complete": true
+      },
+      "symbol_map": {
+        "cold": {
+          "median_ms": 457.72,
+          "min_ms": 456.99,
+          "max_ms": 461.27,
+          "mean_ms": 458.66
+        },
+        "warm": {
+          "median_ms": 338.19,
+          "min_ms": 335.93,
+          "max_ms": 339.3,
+          "mean_ms": 337.8
+        },
+        "speedup": 1.35,
+        "indexed_files": 37,
+        "total_symbols": 812,
+        "backends": {
+          "python-stdlib-ast": 37
+        }
+      },
+      "context_rot": {
+        "timing": {
+          "median_ms": 247.09,
+          "min_ms": 245.7,
+          "max_ms": 247.57,
+          "mean_ms": 246.79
+        },
+        "issues": 0,
+        "files_checked": 0
+      },
+      "instructions": {
+        "timing": {
+          "median_ms": 181.13,
+          "min_ms": 180.59,
+          "max_ms": 181.75,
+          "mean_ms": 181.16
+        },
+        "files_scanned": 0,
+        "findings": 0
+      },
+      "context_packing": {
+        "chars-per-4": {
+          "timing": {
+            "median_ms": 423.12,
+            "min_ms": 420.84,
+            "max_ms": 428.26,
+            "mean_ms": 424.07
+          },
+          "exact_tokenizer": false,
+          "budget_tokens": 4000,
+          "baseline_tokens_reported": 37759,
+          "packed_tokens_reported": 1347,
+          "token_reduction_percent": 96.43,
+          "baseline_bytes": 151046,
+          "packed_bytes": 5347,
+          "saved_bytes": 145699,
+          "byte_reduction_percent": 96.46,
+          "rendered_markdown_bytes": 8647,
+          "items_packed": 26,
+          "items_omitted": 0,
+          "exact_bpe_cross_check": {
+            "o200k_base": {
+              "baseline_tokens": 28423,
+              "packed_payload_tokens": 1720,
+              "rendered_markdown_tokens": 2776,
+              "exact_payload_reduction_percent": 93.95,
+              "reported_error_vs_payload_percent": -21.69
+            },
+            "cl100k_base": {
+              "baseline_tokens": 28309,
+              "packed_payload_tokens": 1702,
+              "rendered_markdown_tokens": 2761,
+              "exact_payload_reduction_percent": 93.99,
+              "reported_error_vs_payload_percent": -20.86
+            }
+          }
+        },
+        "code-aware": {
+          "timing": {
+            "median_ms": 448.89,
+            "min_ms": 446.88,
+            "max_ms": 449.4,
+            "mean_ms": 448.39
+          },
+          "exact_tokenizer": false,
+          "budget_tokens": 4000,
+          "baseline_tokens_reported": 40741,
+          "packed_tokens_reported": 1606,
+          "token_reduction_percent": 96.06,
+          "baseline_bytes": 151046,
+          "packed_bytes": 5347,
+          "saved_bytes": 145699,
+          "byte_reduction_percent": 96.46,
+          "rendered_markdown_bytes": 8643,
+          "items_packed": 26,
+          "items_omitted": 0,
+          "exact_bpe_cross_check": {
+            "o200k_base": {
+              "baseline_tokens": 28423,
+              "packed_payload_tokens": 1720,
+              "rendered_markdown_tokens": 2768,
+              "exact_payload_reduction_percent": 93.95,
+              "reported_error_vs_payload_percent": -6.63
+            },
+            "cl100k_base": {
+              "baseline_tokens": 28309,
+              "packed_payload_tokens": 1702,
+              "rendered_markdown_tokens": 2753,
+              "exact_payload_reduction_percent": 93.99,
+              "reported_error_vs_payload_percent": -5.64
+            }
+          }
+        },
+        "o200k_base": {
+          "timing": {
+            "median_ms": 431.44,
+            "min_ms": 431.38,
+            "max_ms": 431.92,
+            "mean_ms": 431.58
+          },
+          "exact_tokenizer": true,
+          "budget_tokens": 4000,
+          "baseline_tokens_reported": 35319,
+          "packed_tokens_reported": 1706,
+          "token_reduction_percent": 95.17,
+          "baseline_bytes": 151046,
+          "packed_bytes": 5347,
+          "saved_bytes": 145699,
+          "byte_reduction_percent": 96.46,
+          "rendered_markdown_bytes": 8621,
+          "items_packed": 26,
+          "items_omitted": 0,
+          "exact_bpe_cross_check": {
+            "o200k_base": {
+              "baseline_tokens": 28423,
+              "packed_payload_tokens": 1720,
+              "rendered_markdown_tokens": 2769,
+              "exact_payload_reduction_percent": 93.95,
+              "reported_error_vs_payload_percent": -0.81
+            },
+            "cl100k_base": {
+              "baseline_tokens": 28309,
+              "packed_payload_tokens": 1702,
+              "rendered_markdown_tokens": 2752,
+              "exact_payload_reduction_percent": 93.99,
+              "reported_error_vs_payload_percent": 0.24
+            }
+          }
+        },
+        "cl100k_base": {
+          "timing": {
+            "median_ms": 432.35,
+            "min_ms": 430.94,
+            "max_ms": 447.71,
+            "mean_ms": 437.0
+          },
+          "exact_tokenizer": true,
+          "budget_tokens": 4000,
+          "baseline_tokens_reported": 35195,
+          "packed_tokens_reported": 1689,
+          "token_reduction_percent": 95.2,
+          "baseline_bytes": 151046,
+          "packed_bytes": 5347,
+          "saved_bytes": 145699,
+          "byte_reduction_percent": 96.46,
+          "rendered_markdown_bytes": 8625,
+          "items_packed": 26,
+          "items_omitted": 0,
+          "exact_bpe_cross_check": {
+            "o200k_base": {
+              "baseline_tokens": 28423,
+              "packed_payload_tokens": 1720,
+              "rendered_markdown_tokens": 2769,
+              "exact_payload_reduction_percent": 93.95,
+              "reported_error_vs_payload_percent": -1.8
+            },
+            "cl100k_base": {
+              "baseline_tokens": 28309,
+              "packed_payload_tokens": 1702,
+              "rendered_markdown_tokens": 2752,
+              "exact_payload_reduction_percent": 93.99,
+              "reported_error_vs_payload_percent": -0.76
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "go-chi/chi",
+      "url": "https://github.com/go-chi/chi.git",
+      "language": "Go",
+      "external": true,
+      "range_spec": "843cbef288a6b5a0c38e68591e67e0376e2a85bd..7a71d40988a63728d8a700c0667325ed29fd3933",
+      "base_sha": "843cbef288a6b5a0c38e68591e67e0376e2a85bd",
+      "head_sha": "7a71d40988a63728d8a700c0667325ed29fd3933",
+      "tracked_files": 113,
+      "changed_files": 8,
+      "baseline_changed_files_utf8_bytes": 198126,
+      "scan": {
+        "cold": {
+          "median_ms": 3847.3,
+          "min_ms": 3834.91,
+          "max_ms": 3918.54,
+          "mean_ms": 3866.92
+        },
+        "warm": {
+          "median_ms": 1435.89,
+          "min_ms": 1435.73,
+          "max_ms": 1446.11,
+          "mean_ms": 1439.24
+        },
+        "speedup": 2.68,
+        "warm_cache_hits": 0,
+        "peak_memory_mb": 64.72,
+        "findings": 1,
+        "coverage_complete": true
+      },
+      "symbol_map": {
+        "cold": {
+          "median_ms": 865.42,
+          "min_ms": 859.95,
+          "max_ms": 870.54,
+          "mean_ms": 865.31
+        },
+        "warm": {
+          "median_ms": 254.71,
+          "min_ms": 254.3,
+          "max_ms": 255.29,
+          "mean_ms": 254.77
+        },
+        "speedup": 3.4,
+        "indexed_files": 91,
+        "total_symbols": 661,
+        "backends": {
+          "ctxproof-lexer-v1": 91
+        }
+      },
+      "context_rot": {
+        "timing": {
+          "median_ms": 208.27,
+          "min_ms": 206.85,
+          "max_ms": 210.33,
+          "mean_ms": 208.48
+        },
+        "issues": 0,
+        "files_checked": 2
+      },
+      "instructions": {
+        "timing": {
+          "median_ms": 168.29,
+          "min_ms": 166.49,
+          "max_ms": 168.65,
+          "mean_ms": 167.81
+        },
+        "files_scanned": 0,
+        "findings": 0
+      },
+      "context_packing": {
+        "chars-per-4": {
+          "timing": {
+            "median_ms": 254.84,
+            "min_ms": 254.63,
+            "max_ms": 262.58,
+            "mean_ms": 257.35
+          },
+          "exact_tokenizer": false,
+          "budget_tokens": 4000,
+          "baseline_tokens_reported": 55545,
+          "packed_tokens_reported": 3997,
+          "token_reduction_percent": 92.8,
+          "baseline_bytes": 226757,
+          "packed_bytes": 15950,
+          "saved_bytes": 210807,
+          "byte_reduction_percent": 92.97,
+          "rendered_markdown_bytes": 26366,
+          "items_packed": 33,
+          "items_omitted": 59,
+          "exact_bpe_cross_check": {
+            "o200k_base": {
+              "baseline_tokens": 53613,
+              "packed_payload_tokens": 4843,
+              "rendered_markdown_tokens": 8007,
+              "exact_payload_reduction_percent": 90.97,
+              "reported_error_vs_payload_percent": -17.47
+            },
+            "cl100k_base": {
+              "baseline_tokens": 53858,
+              "packed_payload_tokens": 4801,
+              "rendered_markdown_tokens": 7969,
+              "exact_payload_reduction_percent": 91.09,
+              "reported_error_vs_payload_percent": -16.75
+            }
+          }
+        },
+        "code-aware": {
+          "timing": {
+            "median_ms": 309.3,
+            "min_ms": 308.97,
+            "max_ms": 309.74,
+            "mean_ms": 309.34
+          },
+          "exact_tokenizer": false,
+          "budget_tokens": 4000,
+          "baseline_tokens_reported": 60210,
+          "packed_tokens_reported": 3992,
+          "token_reduction_percent": 93.37,
+          "baseline_bytes": 226757,
+          "packed_bytes": 16054,
+          "saved_bytes": 210703,
+          "byte_reduction_percent": 92.92,
+          "rendered_markdown_bytes": 26462,
+          "items_packed": 34,
+          "items_omitted": 58,
+          "exact_bpe_cross_check": {
+            "o200k_base": {
+              "baseline_tokens": 53613,
+              "packed_payload_tokens": 4869,
+              "rendered_markdown_tokens": 8021,
+              "exact_payload_reduction_percent": 90.92,
+              "reported_error_vs_payload_percent": -18.01
+            },
+            "cl100k_base": {
+              "baseline_tokens": 53858,
+              "packed_payload_tokens": 4826,
+              "rendered_markdown_tokens": 7982,
+              "exact_payload_reduction_percent": 91.04,
+              "reported_error_vs_payload_percent": -17.28
+            }
+          }
+        },
+        "o200k_base": {
+          "timing": {
+            "median_ms": 271.42,
+            "min_ms": 270.94,
+            "max_ms": 276.76,
+            "mean_ms": 273.04
+          },
+          "exact_tokenizer": true,
+          "budget_tokens": 4000,
+          "baseline_tokens_reported": 62530,
+          "packed_tokens_reported": 3991,
+          "token_reduction_percent": 93.62,
+          "baseline_bytes": 226757,
+          "packed_bytes": 13110,
+          "saved_bytes": 213647,
+          "byte_reduction_percent": 94.22,
+          "rendered_markdown_bytes": 23581,
+          "items_packed": 17,
+          "items_omitted": 75,
+          "exact_bpe_cross_check": {
+            "o200k_base": {
+              "baseline_tokens": 53613,
+              "packed_payload_tokens": 3994,
+              "rendered_markdown_tokens": 7199,
+              "exact_payload_reduction_percent": 92.55,
+              "reported_error_vs_payload_percent": -0.08
+            },
+            "cl100k_base": {
+              "baseline_tokens": 53858,
+              "packed_payload_tokens": 3966,
+              "rendered_markdown_tokens": 7173,
+              "exact_payload_reduction_percent": 92.64,
+              "reported_error_vs_payload_percent": 0.63
+            }
+          }
+        },
+        "cl100k_base": {
+          "timing": {
+            "median_ms": 279.44,
+            "min_ms": 277.73,
+            "max_ms": 283.11,
+            "mean_ms": 280.1
+          },
+          "exact_tokenizer": true,
+          "budget_tokens": 4000,
+          "baseline_tokens_reported": 62666,
+          "packed_tokens_reported": 3993,
+          "token_reduction_percent": 93.63,
+          "baseline_bytes": 226757,
+          "packed_bytes": 13209,
+          "saved_bytes": 213548,
+          "byte_reduction_percent": 94.17,
+          "rendered_markdown_bytes": 23679,
+          "items_packed": 18,
+          "items_omitted": 74,
+          "exact_bpe_cross_check": {
+            "o200k_base": {
+              "baseline_tokens": 53613,
+              "packed_payload_tokens": 4026,
+              "rendered_markdown_tokens": 7229,
+              "exact_payload_reduction_percent": 92.49,
+              "reported_error_vs_payload_percent": -0.82
+            },
+            "cl100k_base": {
+              "baseline_tokens": 53858,
+              "packed_payload_tokens": 3996,
+              "rendered_markdown_tokens": 7201,
+              "exact_payload_reduction_percent": 92.58,
+              "reported_error_vs_payload_percent": -0.08
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "sindresorhus/ky",
+      "url": "https://github.com/sindresorhus/ky.git",
+      "language": "TypeScript",
+      "external": true,
+      "range_spec": "242c32728a4be7eacfa08bca1ae0b209444f83d1..1feef4d0774c3704a5bf1e36f3c9f4e10367b72a",
+      "base_sha": "242c32728a4be7eacfa08bca1ae0b209444f83d1",
+      "head_sha": "1feef4d0774c3704a5bf1e36f3c9f4e10367b72a",
+      "tracked_files": 116,
+      "changed_files": 30,
+      "baseline_changed_files_utf8_bytes": 484938,
+      "scan": {
+        "cold": {
+          "median_ms": 15565.12,
+          "min_ms": 15516.77,
+          "max_ms": 15607.23,
+          "mean_ms": 15563.04
+        },
+        "warm": {
+          "median_ms": 2106.93,
+          "min_ms": 2104.0,
+          "max_ms": 2121.42,
+          "mean_ms": 2110.78
+        },
+        "speedup": 7.39,
+        "warm_cache_hits": 0,
+        "peak_memory_mb": 65.81,
+        "findings": 8,
+        "coverage_complete": true
+      },
+      "symbol_map": {
+        "cold": {
+          "median_ms": 1612.21,
+          "min_ms": 1605.69,
+          "max_ms": 1630.28,
+          "mean_ms": 1616.06
+        },
+        "warm": {
+          "median_ms": 423.98,
+          "min_ms": 420.69,
+          "max_ms": 430.36,
+          "mean_ms": 425.01
+        },
+        "speedup": 3.8,
+        "indexed_files": 99,
+        "total_symbols": 249,
+        "backends": {
+          "ctxproof-lexer-v1": 99
+        }
+      },
+      "context_rot": {
+        "timing": {
+          "median_ms": 215.14,
+          "min_ms": 213.99,
+          "max_ms": 217.58,
+          "mean_ms": 215.57
+        },
+        "issues": 0,
+        "files_checked": 1
+      },
+      "instructions": {
+        "timing": {
+          "median_ms": 171.17,
+          "min_ms": 170.9,
+          "max_ms": 195.47,
+          "mean_ms": 179.18
+        },
+        "files_scanned": 1,
+        "findings": 0
+      },
+      "context_packing": {
+        "chars-per-4": {
+          "timing": {
+            "median_ms": 551.67,
+            "min_ms": 547.23,
+            "max_ms": 552.55,
+            "mean_ms": 550.49
+          },
+          "exact_tokenizer": false,
+          "budget_tokens": 4000,
+          "baseline_tokens_reported": 121688,
+          "packed_tokens_reported": 3999,
+          "token_reduction_percent": 96.71,
+          "baseline_bytes": 486812,
+          "packed_bytes": 15935,
+          "saved_bytes": 470877,
+          "byte_reduction_percent": 96.73,
+          "rendered_markdown_bytes": 34886,
+          "items_packed": 48,
+          "items_omitted": 124,
+          "exact_bpe_cross_check": {
+            "o200k_base": {
+              "baseline_tokens": 124952,
+              "packed_payload_tokens": 4221,
+              "rendered_markdown_tokens": 10636,
+              "exact_payload_reduction_percent": 96.62,
+              "reported_error_vs_payload_percent": -5.26
+            },
+            "cl100k_base": {
+              "baseline_tokens": 124139,
+              "packed_payload_tokens": 4161,
+              "rendered_markdown_tokens": 10580,
+              "exact_payload_reduction_percent": 96.65,
+              "reported_error_vs_payload_percent": -3.89
+            }
+          }
+        },
+        "code-aware": {
+          "timing": {
+            "median_ms": 642.13,
+            "min_ms": 638.99,
+            "max_ms": 667.16,
+            "mean_ms": 649.42
+          },
+          "exact_tokenizer": false,
+          "budget_tokens": 4000,
+          "baseline_tokens_reported": 125690,
+          "packed_tokens_reported": 3993,
+          "token_reduction_percent": 96.82,
+          "baseline_bytes": 486812,
+          "packed_bytes": 15783,
+          "saved_bytes": 471029,
+          "byte_reduction_percent": 96.76,
+          "rendered_markdown_bytes": 34732,
+          "items_packed": 47,
+          "items_omitted": 125,
+          "exact_bpe_cross_check": {
+            "o200k_base": {
+              "baseline_tokens": 124952,
+              "packed_payload_tokens": 4177,
+              "rendered_markdown_tokens": 10587,
+              "exact_payload_reduction_percent": 96.66,
+              "reported_error_vs_payload_percent": -4.41
+            },
+            "cl100k_base": {
+              "baseline_tokens": 124139,
+              "packed_payload_tokens": 4118,
+              "rendered_markdown_tokens": 10532,
+              "exact_payload_reduction_percent": 96.68,
+              "reported_error_vs_payload_percent": -3.04
+            }
+          }
+        },
+        "o200k_base": {
+          "timing": {
+            "median_ms": 553.82,
+            "min_ms": 552.45,
+            "max_ms": 581.25,
+            "mean_ms": 562.51
+          },
+          "exact_tokenizer": true,
+          "budget_tokens": 4000,
+          "baseline_tokens_reported": 125437,
+          "packed_tokens_reported": 3994,
+          "token_reduction_percent": 96.82,
+          "baseline_bytes": 486812,
+          "packed_bytes": 15165,
+          "saved_bytes": 471647,
+          "byte_reduction_percent": 96.88,
+          "rendered_markdown_bytes": 34118,
+          "items_packed": 43,
+          "items_omitted": 129,
+          "exact_bpe_cross_check": {
+            "o200k_base": {
+              "baseline_tokens": 124952,
+              "packed_payload_tokens": 3995,
+              "rendered_markdown_tokens": 10419,
+              "exact_payload_reduction_percent": 96.8,
+              "reported_error_vs_payload_percent": -0.03
+            },
+            "cl100k_base": {
+              "baseline_tokens": 124139,
+              "packed_payload_tokens": 3940,
+              "rendered_markdown_tokens": 10366,
+              "exact_payload_reduction_percent": 96.83,
+              "reported_error_vs_payload_percent": 1.37
+            }
+          }
+        },
+        "cl100k_base": {
+          "timing": {
+            "median_ms": 572.2,
+            "min_ms": 569.04,
+            "max_ms": 583.76,
+            "mean_ms": 575.0
+          },
+          "exact_tokenizer": true,
+          "budget_tokens": 4000,
+          "baseline_tokens_reported": 124617,
+          "packed_tokens_reported": 3991,
+          "token_reduction_percent": 96.8,
+          "baseline_bytes": 486812,
+          "packed_bytes": 15353,
+          "saved_bytes": 471459,
+          "byte_reduction_percent": 96.85,
+          "rendered_markdown_bytes": 34305,
+          "items_packed": 44,
+          "items_omitted": 128,
+          "exact_bpe_cross_check": {
+            "o200k_base": {
+              "baseline_tokens": 124952,
+              "packed_payload_tokens": 4048,
+              "rendered_markdown_tokens": 10469,
+              "exact_payload_reduction_percent": 96.76,
+              "reported_error_vs_payload_percent": -1.41
+            },
+            "cl100k_base": {
+              "baseline_tokens": 124139,
+              "packed_payload_tokens": 3992,
+              "rendered_markdown_tokens": 10415,
+              "exact_payload_reduction_percent": 96.78,
+              "reported_error_vs_payload_percent": -0.03
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "BurntSushi/ripgrep",
+      "url": "https://github.com/BurntSushi/ripgrep.git",
+      "language": "Rust",
+      "external": true,
+      "range_spec": "d225390134dcf45fbf8d928983aca7b4bd04eda5..496a9db8afade4e21334133af92fabff15f7cf4e",
+      "base_sha": "d225390134dcf45fbf8d928983aca7b4bd04eda5",
+      "head_sha": "496a9db8afade4e21334133af92fabff15f7cf4e",
+      "tracked_files": 231,
+      "changed_files": 36,
+      "baseline_changed_files_utf8_bytes": 940286,
+      "scan": {
+        "cold": {
+          "median_ms": 7940.1,
+          "min_ms": 7868.45,
+          "max_ms": 8250.83,
+          "mean_ms": 8019.79
+        },
+        "warm": {
+          "median_ms": 1959.4,
+          "min_ms": 1947.09,
+          "max_ms": 2000.56,
+          "mean_ms": 1969.02
+        },
+        "speedup": 4.05,
+        "warm_cache_hits": 0,
+        "peak_memory_mb": 67.62,
+        "findings": 2,
+        "coverage_complete": true
+      },
+      "symbol_map": {
+        "cold": {
+          "median_ms": 1937.67,
+          "min_ms": 1937.21,
+          "max_ms": 1943.16,
+          "mean_ms": 1939.35
+        },
+        "warm": {
+          "median_ms": 381.85,
+          "min_ms": 379.02,
+          "max_ms": 389.82,
+          "mean_ms": 383.56
+        },
+        "speedup": 5.07,
+        "indexed_files": 110,
+        "total_symbols": 2087,
+        "backends": {
+          "ctxproof-lexer-v1": 110
+        }
+      },
+      "context_rot": {
+        "timing": {
+          "median_ms": 360.09,
+          "min_ms": 359.29,
+          "max_ms": 374.32,
+          "mean_ms": 364.57
+        },
+        "issues": 0,
+        "files_checked": 1
+      },
+      "instructions": {
+        "timing": {
+          "median_ms": 247.41,
+          "min_ms": 245.65,
+          "max_ms": 247.46,
+          "mean_ms": 246.84
+        },
+        "files_scanned": 0,
+        "findings": 0
+      },
+      "context_packing": {
+        "chars-per-4": {
+          "timing": {
+            "median_ms": 857.67,
+            "min_ms": 855.59,
+            "max_ms": 884.68,
+            "mean_ms": 865.98
+          },
+          "exact_tokenizer": false,
+          "budget_tokens": 4000,
+          "baseline_tokens_reported": 256614,
+          "packed_tokens_reported": 3997,
+          "token_reduction_percent": 98.44,
+          "baseline_bytes": 1026560,
+          "packed_bytes": 15895,
+          "saved_bytes": 1010665,
+          "byte_reduction_percent": 98.45,
+          "rendered_markdown_bytes": 46443,
+          "items_packed": 58,
+          "items_omitted": 200,
+          "exact_bpe_cross_check": {
+            "o200k_base": {
+              "baseline_tokens": 241608,
+              "packed_payload_tokens": 5204,
+              "rendered_markdown_tokens": 15708,
+              "exact_payload_reduction_percent": 97.85,
+              "reported_error_vs_payload_percent": -23.19
+            },
+            "cl100k_base": {
+              "baseline_tokens": 242341,
+              "packed_payload_tokens": 5095,
+              "rendered_markdown_tokens": 15561,
+              "exact_payload_reduction_percent": 97.9,
+              "reported_error_vs_payload_percent": -21.55
+            }
+          }
+        },
+        "code-aware": {
+          "timing": {
+            "median_ms": 1101.98,
+            "min_ms": 1096.18,
+            "max_ms": 1115.06,
+            "mean_ms": 1104.41
+          },
+          "exact_tokenizer": false,
+          "budget_tokens": 4000,
+          "baseline_tokens_reported": 279534,
+          "packed_tokens_reported": 3993,
+          "token_reduction_percent": 98.57,
+          "baseline_bytes": 1026560,
+          "packed_bytes": 15153,
+          "saved_bytes": 1011407,
+          "byte_reduction_percent": 98.52,
+          "rendered_markdown_bytes": 45698,
+          "items_packed": 58,
+          "items_omitted": 200,
+          "exact_bpe_cross_check": {
+            "o200k_base": {
+              "baseline_tokens": 241608,
+              "packed_payload_tokens": 5021,
+              "rendered_markdown_tokens": 15516,
+              "exact_payload_reduction_percent": 97.92,
+              "reported_error_vs_payload_percent": -20.47
+            },
+            "cl100k_base": {
+              "baseline_tokens": 242341,
+              "packed_payload_tokens": 4913,
+              "rendered_markdown_tokens": 15370,
+              "exact_payload_reduction_percent": 97.97,
+              "reported_error_vs_payload_percent": -18.73
+            }
+          }
+        },
+        "o200k_base": {
+          "timing": {
+            "median_ms": 914.6,
+            "min_ms": 911.7,
+            "max_ms": 915.77,
+            "mean_ms": 914.03
+          },
+          "exact_tokenizer": true,
+          "budget_tokens": 4000,
+          "baseline_tokens_reported": 264007,
+          "packed_tokens_reported": 3998,
+          "token_reduction_percent": 98.49,
+          "baseline_bytes": 1026560,
+          "packed_bytes": 12371,
+          "saved_bytes": 1014189,
+          "byte_reduction_percent": 98.79,
+          "rendered_markdown_bytes": 42980,
+          "items_packed": 43,
+          "items_omitted": 215,
+          "exact_bpe_cross_check": {
+            "o200k_base": {
+              "baseline_tokens": 241608,
+              "packed_payload_tokens": 4020,
+              "rendered_markdown_tokens": 14563,
+              "exact_payload_reduction_percent": 98.34,
+              "reported_error_vs_payload_percent": -0.55
+            },
+            "cl100k_base": {
+              "baseline_tokens": 242341,
+              "packed_payload_tokens": 3934,
+              "rendered_markdown_tokens": 14437,
+              "exact_payload_reduction_percent": 98.38,
+              "reported_error_vs_payload_percent": 1.63
+            }
+          }
+        },
+        "cl100k_base": {
+          "timing": {
+            "median_ms": 940.39,
+            "min_ms": 935.22,
+            "max_ms": 949.93,
+            "mean_ms": 941.84
+          },
+          "exact_tokenizer": true,
+          "budget_tokens": 4000,
+          "baseline_tokens_reported": 264865,
+          "packed_tokens_reported": 3997,
+          "token_reduction_percent": 98.49,
+          "baseline_bytes": 1026560,
+          "packed_bytes": 12584,
+          "saved_bytes": 1013976,
+          "byte_reduction_percent": 98.77,
+          "rendered_markdown_bytes": 43187,
+          "items_packed": 45,
+          "items_omitted": 213,
+          "exact_bpe_cross_check": {
+            "o200k_base": {
+              "baseline_tokens": 241608,
+              "packed_payload_tokens": 4101,
+              "rendered_markdown_tokens": 14638,
+              "exact_payload_reduction_percent": 98.3,
+              "reported_error_vs_payload_percent": -2.54
+            },
+            "cl100k_base": {
+              "baseline_tokens": 242341,
+              "packed_payload_tokens": 4013,
+              "rendered_markdown_tokens": 14510,
+              "exact_payload_reduction_percent": 98.34,
+              "reported_error_vs_payload_percent": -0.4
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "kmm405sa-cyber/ctxproof (internal reference)",
+      "url": "https://github.com/kmm405sa-cyber/ctxproof.git",
+      "language": "Python",
+      "external": false,
+      "range_spec": "bc047317894f16bd1d8ab475cc219f60b9d7c75f..ad87025b2d4e6d2fd1608cd32a8a3bf3621c60d8",
+      "base_sha": "bc047317894f16bd1d8ab475cc219f60b9d7c75f",
+      "head_sha": "ad87025b2d4e6d2fd1608cd32a8a3bf3621c60d8",
+      "tracked_files": 224,
+      "changed_files": 92,
+      "baseline_changed_files_utf8_bytes": 1534732,
+      "scan": {
+        "cold": {
+          "median_ms": 10443.55,
+          "min_ms": 10280.39,
+          "max_ms": 10641.95,
+          "mean_ms": 10455.3
+        },
+        "warm": {
+          "median_ms": 2997.81,
+          "min_ms": 2981.81,
+          "max_ms": 3003.33,
+          "mean_ms": 2994.32
+        },
+        "speedup": 3.48,
+        "warm_cache_hits": 36,
+        "peak_memory_mb": 71.73,
+        "findings": 12,
+        "coverage_complete": true
+      },
+      "symbol_map": {
+        "cold": {
+          "median_ms": 1616.83,
+          "min_ms": 1613.82,
+          "max_ms": 1620.73,
+          "mean_ms": 1617.13
+        },
+        "warm": {
+          "median_ms": 967.4,
+          "min_ms": 965.72,
+          "max_ms": 975.53,
+          "mean_ms": 969.55
+        },
+        "speedup": 1.67,
+        "indexed_files": 117,
+        "total_symbols": 2226,
+        "backends": {
+          "python-stdlib-ast": 117
+        }
+      },
+      "context_rot": {
+        "timing": {
+          "median_ms": 660.07,
+          "min_ms": 653.46,
+          "max_ms": 660.99,
+          "mean_ms": 658.17
+        },
+        "issues": 7,
+        "files_checked": 27
+      },
+      "instructions": {
+        "timing": {
+          "median_ms": 219.75,
+          "min_ms": 219.54,
+          "max_ms": 221.02,
+          "mean_ms": 220.1
+        },
+        "files_scanned": 1,
+        "findings": 1
+      },
+      "context_packing": {
+        "chars-per-4": {
+          "timing": {
+            "median_ms": 2254.97,
+            "min_ms": 2253.68,
+            "max_ms": 2279.57,
+            "mean_ms": 2262.74
+          },
+          "exact_tokenizer": false,
+          "budget_tokens": 4000,
+          "baseline_tokens_reported": 428062,
+          "packed_tokens_reported": 3995,
+          "token_reduction_percent": 99.07,
+          "baseline_bytes": 1712775,
+          "packed_bytes": 15938,
+          "saved_bytes": 1696837,
+          "byte_reduction_percent": 99.07,
+          "rendered_markdown_bytes": 158633,
+          "items_packed": 32,
+          "items_omitted": 1102,
+          "exact_bpe_cross_check": {
+            "o200k_base": {
+              "baseline_tokens": 359340,
+              "packed_payload_tokens": 4310,
+              "rendered_markdown_tokens": 48689,
+              "exact_payload_reduction_percent": 98.8,
+              "reported_error_vs_payload_percent": -7.31
+            },
+            "cl100k_base": {
+              "baseline_tokens": 355574,
+              "packed_payload_tokens": 4260,
+              "rendered_markdown_tokens": 48182,
+              "exact_payload_reduction_percent": 98.8,
+              "reported_error_vs_payload_percent": -6.22
+            }
+          }
+        },
+        "code-aware": {
+          "timing": {
+            "median_ms": 2719.54,
+            "min_ms": 2710.28,
+            "max_ms": 2737.24,
+            "mean_ms": 2722.35
+          },
+          "exact_tokenizer": false,
+          "budget_tokens": 4000,
+          "baseline_tokens_reported": 443366,
+          "packed_tokens_reported": 3998,
+          "token_reduction_percent": 99.1,
+          "baseline_bytes": 1712775,
+          "packed_bytes": 15367,
+          "saved_bytes": 1697408,
+          "byte_reduction_percent": 99.1,
+          "rendered_markdown_bytes": 158064,
+          "items_packed": 32,
+          "items_omitted": 1102,
+          "exact_bpe_cross_check": {
+            "o200k_base": {
+              "baseline_tokens": 359340,
+              "packed_payload_tokens": 4163,
+              "rendered_markdown_tokens": 48536,
+              "exact_payload_reduction_percent": 98.84,
+              "reported_error_vs_payload_percent": -3.96
+            },
+            "cl100k_base": {
+              "baseline_tokens": 355574,
+              "packed_payload_tokens": 4114,
+              "rendered_markdown_tokens": 48030,
+              "exact_payload_reduction_percent": 98.84,
+              "reported_error_vs_payload_percent": -2.82
+            }
+          }
+        },
+        "o200k_base": {
+          "timing": {
+            "median_ms": 2390.54,
+            "min_ms": 2376.91,
+            "max_ms": 2412.34,
+            "mean_ms": 2393.26
+          },
+          "exact_tokenizer": true,
+          "budget_tokens": 4000,
+          "baseline_tokens_reported": 402257,
+          "packed_tokens_reported": 3991,
+          "token_reduction_percent": 99.01,
+          "baseline_bytes": 1712775,
+          "packed_bytes": 14894,
+          "saved_bytes": 1697881,
+          "byte_reduction_percent": 99.13,
+          "rendered_markdown_bytes": 157571,
+          "items_packed": 33,
+          "items_omitted": 1101,
+          "exact_bpe_cross_check": {
+            "o200k_base": {
+              "baseline_tokens": 359340,
+              "packed_payload_tokens": 3996,
+              "rendered_markdown_tokens": 48368,
+              "exact_payload_reduction_percent": 98.89,
+              "reported_error_vs_payload_percent": -0.13
+            },
+            "cl100k_base": {
+              "baseline_tokens": 355574,
+              "packed_payload_tokens": 3951,
+              "rendered_markdown_tokens": 47864,
+              "exact_payload_reduction_percent": 98.89,
+              "reported_error_vs_payload_percent": 1.01
+            }
+          }
+        },
+        "cl100k_base": {
+          "timing": {
+            "median_ms": 2448.46,
+            "min_ms": 2433.93,
+            "max_ms": 2449.14,
+            "mean_ms": 2443.84
+          },
+          "exact_tokenizer": true,
+          "budget_tokens": 4000,
+          "baseline_tokens_reported": 397853,
+          "packed_tokens_reported": 3995,
+          "token_reduction_percent": 99.0,
+          "baseline_bytes": 1712775,
+          "packed_bytes": 15069,
+          "saved_bytes": 1697706,
+          "byte_reduction_percent": 99.12,
+          "rendered_markdown_bytes": 157765,
+          "items_packed": 30,
+          "items_omitted": 1104,
+          "exact_bpe_cross_check": {
+            "o200k_base": {
+              "baseline_tokens": 359340,
+              "packed_payload_tokens": 4043,
+              "rendered_markdown_tokens": 48423,
+              "exact_payload_reduction_percent": 98.87,
+              "reported_error_vs_payload_percent": -1.19
+            },
+            "cl100k_base": {
+              "baseline_tokens": 355574,
+              "packed_payload_tokens": 3997,
+              "rendered_markdown_tokens": 47918,
+              "exact_payload_reduction_percent": 98.88,
+              "reported_error_vs_payload_percent": -0.05
+            }
+          }
+        }
+      }
+    }
+  ]
+}

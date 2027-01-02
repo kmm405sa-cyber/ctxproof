@@ -31,26 +31,42 @@ def _sha256_file(path: Path) -> str | None:
 def build_sbom(*, artifact_dir: Path | None = None, deterministic_timestamp: str | None = None) -> dict[str, object]:
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     project = pyproject["project"]
-    signing_deps = project.get("optional-dependencies", {}).get("signing", [])
+    opt_deps = project.get("optional-dependencies", {})
+    signing_deps = opt_deps.get("signing", [])
+    parser_deps = opt_deps.get("treesitter", opt_deps.get("parsers", []))
+    token_deps = opt_deps.get("tokens", [])
 
     components: list[dict[str, object]] = []
     dependencies_list: list[dict[str, object]] = [
         {"ref": f"pkg:pypi/ctxproof@{__version__}", "dependsOn": []}
     ]
 
-    for spec in signing_deps:
-        pkg_name = spec.split(">=")[0].split("==")[0].split("<")[0].strip()
-        components.append(
-            {
-                "type": "library",
-                "bom-ref": f"pkg:pypi/{pkg_name}@{spec}",
-                "name": pkg_name,
-                "version": spec,
-                "scope": "optional",
-                "description": "Optional Ed25519 signing/verification backend enabled only via ctxproof[signing]. Core runtime has zero mandatory dependencies.",
-                "purl": f"pkg:pypi/{pkg_name}",
-            }
-        )
+    extra_descriptions = {
+        "signing": "Optional Ed25519 signing/verification backend enabled only via ctxproof[signing]. Core runtime has zero mandatory dependencies.",
+        "treesitter": "Optional concrete syntax tree parsers enabled only via ctxproof[treesitter] or ctxproof[parsers].",
+        "tokens": "Optional exact BPE tokenizer backend enabled only via ctxproof[tokens].",
+    }
+    seen_specs: set[tuple[str, str]] = set()
+    for extra_name in ("signing", "treesitter", "parsers", "tokens"):
+        for spec in opt_deps.get(extra_name, []):
+            pkg_name = spec.split(">=")[0].split("==")[0].split("<")[0].strip()
+            if (extra_name, pkg_name) in seen_specs:
+                continue
+            seen_specs.add((extra_name, pkg_name))
+            components.append(
+                {
+                    "type": "library",
+                    "bom-ref": f"pkg:pypi/{pkg_name}@{spec}",
+                    "name": pkg_name,
+                    "version": spec,
+                    "scope": "optional",
+                    "description": extra_descriptions.get(
+                        extra_name,
+                        f"Optional {extra_name} backend enabled only via ctxproof[{extra_name}].",
+                    ),
+                    "purl": f"pkg:pypi/{pkg_name}",
+                }
+            )
 
     if artifact_dir and artifact_dir.is_dir():
         for file in sorted(artifact_dir.iterdir()):
@@ -86,6 +102,8 @@ def build_sbom(*, artifact_dir: Path | None = None, deterministic_timestamp: str
             "properties": [
                 {"name": "ctxproof:runtime_dependencies", "value": "0"},
                 {"name": "ctxproof:optional_signing_extra", "value": ",".join(signing_deps)},
+                {"name": "ctxproof:optional_parsers_extra", "value": ",".join(parser_deps)},
+                {"name": "ctxproof:optional_tokens_extra", "value": ",".join(token_deps)},
             ],
         },
         "components": components,

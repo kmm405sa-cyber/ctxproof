@@ -1,10 +1,10 @@
-# GitHub Actions verification workflow for CTXPROOF v2.3.0.
+# GitHub Actions verification workflow for CTXPROOF v2.3.1.
 #
 # Recommended alternative: call the reusable workflow directly from another repo:
 #
 #   jobs:
 #     verify:
-#       uses: kmm405sa-cyber/ctxproof/.github/workflows/ctxproof-reusable.yml@v2.3.0 # pin to commit SHA in production
+#       uses: kmm405sa-cyber/ctxproof/.github/workflows/ctxproof-reusable.yml@v2.3.1 # pin to commit SHA in production
 #       permissions:
 #         contents: read
 #         security-events: write
@@ -35,7 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      CTXPROOF_VERSION: "2.3.0"
+      CTXPROOF_VERSION: "2.3.1"
       CTXPROOF_PROFILE: "default"
       CTXPROOF_FAIL_ON: "error"
       # Optional: path outside $GITHUB_WORKSPACE (for example mounted on runner or checked out from a trusted ops repo)

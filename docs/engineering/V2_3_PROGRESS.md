@@ -1,6 +1,6 @@
-# CTXPROOF v2.3.0 Development Progress
+# CTXPROOF v2.3.0 – v2.3.1 Development Progress
 
-Branch: `release/v2.3.0` (derived from `main` `d3c8d90`).
+Branch: `main` (`v2.3.1` prepared atop `v2.3.0` `ad87025`).
 
 | ID | Feature / Milestone | Priority | Status | Target Files | Notes |
 |---|---|---|---|---|---|
@@ -14,4 +14,5 @@ Branch: `release/v2.3.0` (derived from `main` `d3c8d90`).
 | V23-08 | Natural Language Claim Verification | High | VERIFIED | `ctxproof/nl_claims.py`, `cli.py`, `mcp.py` | Deterministic offline prose claim extractor + `agent verify --text`, `agent extract-contract`, `ctxproof_verify_nl_claims` (`UNVERIFIABLE` for subjective claims) |
 | V23-09 | Diff-Scoped Formatting | High | VERIFIED | `ctxproof/diff_format.py`, `cli.py` | Strict added-line scope (`--check` / `--dry-run` default, opt-in `--apply`, allowlisted `--allow-tools` policy gate via `ctxproof format`) |
 | V23-10 | Native Binary Distribution | Medium | VERIFIED (Windows) | `packaging/pyinstaller_entry.py`, `scripts/build_binary.py`, `.github/workflows/release-binaries.yml`, `docs/NATIVE_BINARIES.md` | Windows `ctxproof.exe` built and smoke-tested locally; Linux/macOS CI workflows prepared (`NOT TESTED locally`) |
-| V23-11 | Full Release Candidate Validation & Packaging | Final Gate | VERIFIED | `ctxproof/__init__.py` (`2.3.0`), `README.md`, `CHANGELOG.md`, `docs/*`, `assets/*.png`, `dist/*` | Final post-edit verification executed cleanly on `release/v2.3.0` |
+| V23-11 | Full Release Candidate Validation & Packaging (`v2.3.0`) | Final Gate | VERIFIED | `ctxproof/__init__.py` (`2.3.0`), `README.md`, `CHANGELOG.md`, `docs/*`, `assets/*.png`, `dist/*` | Tagged & released on GitHub (`v2.3.0`) |
+| V23-12 | Exact Bytes, Optional `tiktoken` (`ctxproof[tokens]`) & Independent OSS Benchmarks (`v2.3.1`) | Critical | VERIFIED | `token_opt.py`, `rules/security.py`, `cli.py`, `mcp.py`, `pyproject.toml`, `scripts/generate_sbom.py`, `scripts/benchmark_independent.py`, `tests/test_benchmark_independent.py`, `docs/engineering/INDEPENDENT_BENCHMARKS.md` | Exact UTF-8 bytes + optional `tiktoken`; `5` external OSS repos (`96.64%` byte / `95.98%` `o200k_base` reduction); `SP001` tokenizer fix; `560` `.venv` + `58` `tiktoken` tests verified locally |

@@ -118,7 +118,7 @@ statements with all untrusted text escaped. `--format json` emits:
 ```json
 {
   "tool": "ctxproof",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "schema": 1,
   "result": {
     "contract": { "id": "orders-validation", "title": "...", "sha256": "..." },

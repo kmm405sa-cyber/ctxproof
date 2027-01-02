@@ -107,7 +107,13 @@ from .signing import (
 from .suppressions import DEFAULT_BASELINE_PATH, normalize_baseline_path, write_baseline
 from .symbol_map import build_symbol_map, query_symbol_map, render_symbol_map
 from .textsafe import clean_inline
-from .token_opt import optimize_context, render_optimized_context
+from .token_opt import (
+    DEFAULT_TOKENIZER,
+    TOKENIZER_CHOICES,
+    available_tokenizers,
+    optimize_context,
+    render_optimized_context,
+)
 
 _DOMAIN_ERRORS = (
     GitError,
@@ -870,6 +876,12 @@ def build_parser() -> argparse.ArgumentParser:
     _add_source_args(ctx_opt)
     _add_config_profile_args(ctx_opt)
     ctx_opt.add_argument("--budget", type=int, default=4000, metavar="TOKENS", help="deterministic token budget (default: 4000)")
+    ctx_opt.add_argument(
+        "--tokenizer",
+        choices=TOKENIZER_CHOICES,
+        default=DEFAULT_TOKENIZER,
+        help="token counter/estimator: chars-per-4 (default heuristic), code-aware, auto, or optional tiktoken encoding (o200k_base, cl100k_base, p50k_base)",
+    )
     ctx_opt.add_argument("--contract", metavar="PATH", default=None, help="optional repository-relative contract to include")
     ctx_opt.add_argument("--include-bodies", action="store_true", help="include unchanged symbol bodies when budget permits")
     ctx_opt.add_argument("--format", choices=("text", "markdown", "json"), default="text", help="output format (default: text)")
@@ -1356,6 +1368,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
             "isolated_backends": isolated_names,
             "sandbox_backends": {name: cap.to_dict() for name, cap in backends.items()},
         },
+        "tokenizers": available_tokenizers(),
         "network": {"used": False},
     }
     if args.json:
@@ -2210,6 +2223,7 @@ def _cmd_context(args: argparse.Namespace) -> int:
             contract_path=args.contract,
             include_bodies=bool(args.include_bodies),
             use_cache=use_cache,
+            tokenizer=args.tokenizer,
         )
         output = render_optimized_context(opt, args.format)
     except (ValueError, *_DOMAIN_ERRORS) as exc:

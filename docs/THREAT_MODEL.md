@@ -1,6 +1,6 @@
 # Threat Model
 
-Version: 2.3.0 (`release/v2.3.0`).  
+Version: 2.3.1 (`main`).  
 Methodology: Asset-centric STRIDE and trust-boundary analysis for offline static verification, optional Tree-sitter CST and lexical/Python AST analysis, symbol mapping and token packing, context rot and instruction validation, natural-language and structured contract evaluation, passive Stop hook integration, preview-first docs repair and diff-scoped formatting, constrained command execution, archive/bundle verification, cryptographic signing, and the read-only MCP stdio server when executed against untrusted repositories.
 
 Scope: `ctxproof` CLI, analyzer rules (`29` rules across `9` categories), optional Tree-sitter CST engine ([treesitter_engine.py](../ctxproof/treesitter_engine.py)), multi-language lexical tokenizers ([lang_parsers.py](../ctxproof/lang_parsers.py)), Python AST & intraprocedural dataflow ([astpy.py](../ctxproof/astpy.py)), symbol map & token optimizer ([symbol_map.py](../ctxproof/symbol_map.py), [token_opt.py](../ctxproof/token_opt.py)), context rot & agent instruction validator ([context_rot.py](../ctxproof/context_rot.py), [instructions.py](../ctxproof/instructions.py)), natural-language claims, Stop hook, docs repair, and diff-scoped formatting ([nl_claims.py](../ctxproof/nl_claims.py), [hooks.py](../ctxproof/hooks.py), [doc_repair.py](../ctxproof/doc_repair.py), [diff_format.py](../ctxproof/diff_format.py)), agent verification engine ([agent.py](../ctxproof/agent.py)), structured test report verification ([test_evidence.py](../ctxproof/test_evidence.py)), policy evaluator ([policy.py](../ctxproof/policy.py)), execution security layer ([execsec.py](../ctxproof/execsec.py)), evidence manifests/signing/archive bundles ([evidence.py](../ctxproof/evidence.py), [signing.py](../ctxproof/signing.py), [archives.py](../ctxproof/archives.py)), and the read-only MCP stdio server ([mcp.py](../ctxproof/mcp.py)).
@@ -47,7 +47,7 @@ Scope: `ctxproof` CLI, analyzer rules (`29` rules across `9` categories), option
 
 ---
 
-## 4. Threat Matrix (v2.3.0 Controls & Status)
+## 4. Threat Matrix (v2.3.1 Controls & Status)
 
 | # | Threat Area | v2.1.0 Control | v2.2.0 / v2.3.0 Control & Verification Status |
 |---|---|---|---|

@@ -1,9 +1,9 @@
-# Security Review - ctxproof 2.1.0 – 2.3.0
+# Security Review - ctxproof 2.1.0 – 2.3.1
 
-Last reviewed: 2027-01-02. Scope: complete `ctxproof` v2.3.0 package, building on v2.1.0 security
+Last reviewed: 2027-01-02. Scope: complete `ctxproof` v2.3.1 package, building on v2.1.0 security
 modules (`budgets.py`, `execsec.py`, `signing.py`, `policy.py`, `test_evidence.py`,
 `cache.py`, `analyzers.py`), v2.2.0 hardening (`lang_parsers.py`, `archives.py`, extended `policy.py` & `test_evidence.py`),
-and v2.3.0 modules (`treesitter_engine.py`, `symbol_map.py`, `token_opt.py`, `context_rot.py`, `rules/rot.py`,
+and v2.3.0/v2.3.1 modules (`treesitter_engine.py`, `symbol_map.py`, `token_opt.py` with offline `tiktoken` cache probe and exact UTF-8 byte tracking, `context_rot.py`, `rules/rot.py`,
 `instructions.py`, `hooks.py`, `nl_claims.py`, `doc_repair.py`, `diff_format.py`, `packaging/pyinstaller_entry.py`),
 14-tool read-only MCP server (`mcp.py`), CycloneDX SBOM, and CI/release workflows.
 
@@ -37,6 +37,7 @@ and v2.3.0 modules (`treesitter_engine.py`, `symbol_map.py`, `token_opt.py`, `co
 | `nl_claims.py` | Offline prose claim extractor rejects traversal/DOS device paths & shell metacharacters, classifying subjective/unexecuted claims strictly as `UNVERIFIABLE` | `test_nl_claims.py` |
 | `doc_repair.py`, `diff_format.py` | Default strictly to `--dry-run` / `--check` preview; `--apply` enforces containment/no-symlink writes; external formatters gated by `--allow-tools` + active execution policy | `test_doc_repair.py`, `test_diff_format.py` |
 | `mcp.py` | 14 read-only tools (`readOnlyHint: true`) with 1 MiB message bounds, JSON depth caps, cancellation, and error secret redaction | `test_mcp.py` (`fuzz_harness.py`) |
+| `token_opt.py` | Offline-safe tokenizer resolution (`chars-per-4`, `code-aware`, local `tiktoken` cache probe under `--tokenizer auto`), exact UTF-8 byte tracking, and cross-model variance reporting | `test_token_opt.py`, `test_benchmark_independent.py` |
 
 ## Residual risks & honest scope boundaries
 

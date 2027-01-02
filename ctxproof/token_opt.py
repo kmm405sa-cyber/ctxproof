@@ -1,15 +1,26 @@
-"""Deterministic offline token optimization engine for agent and review context."""
+"""Deterministic offline token optimization engine for agent and review context.
+
+Supports offline zero-dependency estimators (``chars-per-4`` and structural
+``code-aware``), plus optional exact ``tiktoken`` BPE encodings
+(``o200k_base``, ``cl100k_base``, ``p50k_base``) when installed and cached locally.
+Exact UTF-8 byte and character savings are always recorded alongside token counts
+so reductions remain verifiable regardless of model tokenizer differences.
+"""
 
 from __future__ import annotations
 
 import ast
+import importlib
+import importlib.util
 import inspect
 import json
 import math
 import os
 import re
+import sys
+import tempfile
 import unicodedata
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
@@ -33,6 +44,23 @@ if TYPE_CHECKING:
 
 TOKEN_OPT_SCHEMA_VERSION = 1
 MIN_BUDGET_TOKENS = 64
+DEFAULT_TOKENIZER = "chars-per-4"
+EXACT_TOKENIZERS: tuple[str, ...] = ("o200k_base", "cl100k_base", "p50k_base")
+HEURISTIC_TOKENIZERS: tuple[str, ...] = ("chars-per-4", "code-aware")
+TOKENIZER_CHOICES: tuple[str, ...] = (
+    "auto",
+    *HEURISTIC_TOKENIZERS,
+    *EXACT_TOKENIZERS,
+)
+
+_TOKEN_CHUNK_RE = re.compile(
+    r"\r?\n[ \t]*"
+    r"|[ \t]+"
+    r"|[A-Za-z0-9_]+"
+    r"|[^\x00-\x7f]+"
+    r"|[^\sA-Za-z0-9_\x00-\x7f]+",
+)
+_IDENT_PART_RE = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?=[A-Z][a-z]|\d|_|$)|[0-9]+|_+")
 
 VALID_KINDS: frozenset[str] = frozenset(
     {"finding", "diff", "symbol", "impact", "doc", "contract"}
@@ -69,16 +97,141 @@ _UNSAFE_CONTROL_CATEGORIES: frozenset[str] = frozenset({"Cc", "Cf", "Cs"})
 _LINE_SEP_CATEGORIES: frozenset[str] = frozenset({"Zl", "Zp"})
 
 
-def estimate_tokens(text: str) -> int:
-    """Estimate token count using a deterministic offline ``chars-per-4`` heuristic.
-
-    Returns ``0`` for empty text and ``math.ceil(len(text) / 4)`` otherwise.
-    This is explicitly an offline deterministic approximation, not vendor BPE exactness.
-    """
-
+def _chars_per_4_tokens(text: str) -> int:
     if not text:
         return 0
     return math.ceil(len(text) / 4)
+
+
+def _code_aware_tokens(text: str) -> int:
+    """Zero-dependency subword/code-aware heuristic calibrated across code, JSON, docs, and UTF-8."""
+
+    if not text:
+        return 0
+    total = 0.0
+    for match in _TOKEN_CHUNK_RE.finditer(text):
+        tok = match.group(0)
+        if tok[0] in "\r\n":
+            indent = len(tok) - (2 if tok.startswith("\r\n") else 1)
+            total += 1.0 + (indent / 4.0)
+        elif tok[0] in (" ", "\t"):
+            total += max(0.25, len(tok) / 4.0)
+        elif tok[0].isascii() and (tok[0].isalnum() or tok[0] == "_"):
+            parts = _IDENT_PART_RE.findall(tok)
+            if not parts:
+                total += max(1.0, len(tok) / 4.5)
+            else:
+                for part in parts:
+                    if set(part) == {"_"}:
+                        total += 0.7
+                    elif part.isdigit():
+                        total += math.ceil(len(part) / 3)
+                    else:
+                        total += max(1.0, math.ceil(len(part) / 5))
+        elif not tok[0].isascii():
+            utf8_len = len(tok.encode("utf-8"))
+            total += max(1.0, utf8_len * 0.42)
+        else:
+            total += max(1.0, len(tok) * 0.95)
+    return max(1, math.ceil(total))
+
+
+def _has_local_tiktoken_cache() -> bool:
+    for env_key in ("TIKTOKEN_CACHE_DIR", "DATA_GYM_CACHE_DIR"):
+        raw = os.environ.get(env_key, "").strip()
+        if raw and Path(raw).is_dir():
+            return any(Path(raw).iterdir())
+    temp_cache = Path(tempfile.gettempdir()) / "data-gym-cache"
+    return temp_cache.is_dir() and any(temp_cache.iterdir())
+
+
+def _load_tiktoken_encoder(encoding_name: str) -> Callable[[str], int]:
+    if "tiktoken" in sys.modules and sys.modules["tiktoken"] is not None:
+        mod = sys.modules["tiktoken"]
+    elif importlib.util.find_spec("tiktoken") is not None:
+        mod = importlib.import_module("tiktoken")
+    else:
+        raise ValueError(
+            f"exact tokenizer {encoding_name!r} requires optional 'tiktoken' package "
+            "(install with: pip install 'ctxproof[tokens]')"
+        )
+    try:
+        enc = mod.get_encoding(encoding_name)
+    except Exception as exc:
+        raise ValueError(
+            f"failed to load tiktoken encoding {encoding_name!r}: {clean_inline(exc)}"
+        ) from exc
+
+    def _count(text: str) -> int:
+        if not text:
+            return 0
+        try:
+            return int(len(enc.encode(text, disallowed_special=())))
+        except TypeError:
+            return int(len(enc.encode(text)))
+
+    return _count
+
+
+def available_tokenizers() -> dict[str, object]:
+    """Report supported token counting modes and local optional BPE availability."""
+
+    tiktoken_mod = sys.modules.get("tiktoken")
+    tiktoken_installed = tiktoken_mod is not None or importlib.util.find_spec("tiktoken") is not None
+    return {
+        "default": DEFAULT_TOKENIZER,
+        "choices": list(TOKENIZER_CHOICES),
+        "heuristic": list(HEURISTIC_TOKENIZERS),
+        "exact_bpe": list(EXACT_TOKENIZERS),
+        "tiktoken_available": bool(tiktoken_installed),
+        "tiktoken_cache_present": bool(_has_local_tiktoken_cache()) if tiktoken_installed else False,
+    }
+
+
+def resolve_tokenizer(tokenizer: str = DEFAULT_TOKENIZER) -> tuple[str, bool, Callable[[str], int]]:
+    """Resolve ``tokenizer`` into ``(resolved_name, exact_tokenizer, counter_fn)``."""
+
+    if not isinstance(tokenizer, str) or tokenizer not in TOKENIZER_CHOICES:
+        allowed = ", ".join(TOKENIZER_CHOICES)
+        raise ValueError(f"unsupported tokenizer {tokenizer!r} (choose from: {allowed})")
+
+    if tokenizer == "chars-per-4":
+        return "chars-per-4", False, _chars_per_4_tokens
+    if tokenizer == "code-aware":
+        return "code-aware", False, _code_aware_tokens
+    if tokenizer in EXACT_TOKENIZERS:
+        return tokenizer, True, _load_tiktoken_encoder(tokenizer)
+
+    # "auto": use locally cached o200k_base only if available offline; never fetch remotely.
+    has_mock_or_cache = (
+        ("tiktoken" in sys.modules and sys.modules["tiktoken"] is not None)
+        or (importlib.util.find_spec("tiktoken") is not None and _has_local_tiktoken_cache())
+    )
+    if has_mock_or_cache:
+        try:
+            counter = _load_tiktoken_encoder("o200k_base")
+            return "o200k_base", True, counter
+        except ValueError:
+            pass
+    return "code-aware", False, _code_aware_tokens
+
+
+def count_tokens(text: str, *, tokenizer: str = DEFAULT_TOKENIZER) -> int:
+    """Count or estimate tokens for ``text`` under ``tokenizer``."""
+
+    _, _, counter = resolve_tokenizer(tokenizer)
+    return counter(text)
+
+
+def estimate_tokens(text: str, *, tokenizer: str = DEFAULT_TOKENIZER) -> int:
+    """Estimate or count tokens for ``text`` (defaults to offline ``chars-per-4``).
+
+    ``chars-per-4`` and ``code-aware`` are deterministic offline approximations,
+    not exact consumption measurements across all vendor BPE/SentencePiece models.
+    Pass ``cl100k_base`` or ``o200k_base`` when optional ``tiktoken`` is installed.
+    """
+
+    return count_tokens(text, tokenizer=tokenizer)
 
 
 @dataclass(frozen=True)
@@ -274,6 +427,7 @@ def _make_item(
     title: str,
     content: str,
     priority: int,
+    counter: Callable[[str], int] = _chars_per_4_tokens,
 ) -> PackedItem:
     return PackedItem(
         kind=kind,
@@ -281,11 +435,16 @@ def _make_item(
         title=title,
         content=content,
         priority=priority,
-        tokens=estimate_tokens(content),
+        tokens=counter(content),
     )
 
 
-def _finding_items(report: Report, *, extra_secrets: Sequence[str]) -> list[PackedItem]:
+def _finding_items(
+    report: Report,
+    *,
+    extra_secrets: Sequence[str],
+    counter: Callable[[str], int] = _chars_per_4_tokens,
+) -> list[PackedItem]:
     items: list[PackedItem] = []
     for finding in sorted(report.findings, key=lambda item: item.sort_key()):
         rel = posix(finding.file) if finding.file else None
@@ -302,6 +461,7 @@ def _finding_items(report: Report, *, extra_secrets: Sequence[str]) -> list[Pack
                 title=f"{finding.rule}: {_sanitize_inline(finding.title, extra_secrets=extra_secrets)}",
                 content=content,
                 priority=_FINDING_PRIORITY.get(finding.severity, 90),
+                counter=counter,
             )
         )
     return items
@@ -358,7 +518,12 @@ def _pair_diff_hunks(change: FileChange) -> list[tuple[list[Line], list[Line]]]:
     return hunks
 
 
-def _diff_items(changes: ChangeSet, *, extra_secrets: Sequence[str]) -> list[PackedItem]:
+def _diff_items(
+    changes: ChangeSet,
+    *,
+    extra_secrets: Sequence[str],
+    counter: Callable[[str], int] = _chars_per_4_tokens,
+) -> list[PackedItem]:
     items: list[PackedItem] = []
     for change in sorted(changes.files, key=lambda item: posix(item.path)):
         rel = posix(change.path)
@@ -371,6 +536,7 @@ def _diff_items(changes: ChangeSet, *, extra_secrets: Sequence[str]) -> list[Pac
                     title=f"diff {safe_rel}",
                     content=f"binary {change.status}: {safe_rel}",
                     priority=_DIFF_PRIORITY,
+                    counter=counter,
                 )
             )
             continue
@@ -386,6 +552,7 @@ def _diff_items(changes: ChangeSet, *, extra_secrets: Sequence[str]) -> list[Pac
                     title=f"diff {safe_rel}",
                     content=body,
                     priority=_DIFF_PRIORITY,
+                    counter=counter,
                 )
             )
             continue
@@ -410,6 +577,7 @@ def _diff_items(changes: ChangeSet, *, extra_secrets: Sequence[str]) -> list[Pac
                     title=f"diff {safe_rel} {header}",
                     content=content,
                     priority=_DIFF_PRIORITY,
+                    counter=counter,
                 )
             )
     return items
@@ -689,6 +857,7 @@ def _symbol_items(
     *,
     include_bodies: bool,
     extra_secrets: Sequence[str],
+    counter: Callable[[str], int] = _chars_per_4_tokens,
 ) -> tuple[list[PackedItem], bool]:
     items: list[PackedItem] = []
     used_any_symbol = False
@@ -768,6 +937,7 @@ def _symbol_items(
                     title=f"symbol {_sanitize_inline(sym.name, extra_secrets=extra_secrets)} ({safe_rel})",
                     content=content,
                     priority=priority,
+                    counter=counter,
                 )
             )
 
@@ -779,6 +949,7 @@ def _impact_and_doc_items(
     reader: _RepoReader,
     *,
     extra_secrets: Sequence[str],
+    counter: Callable[[str], int] = _chars_per_4_tokens,
 ) -> list[PackedItem]:
     items: list[PackedItem] = []
 
@@ -806,6 +977,7 @@ def _impact_and_doc_items(
                 title="reverse dependents",
                 content="\n".join(dep_lines),
                 priority=_IMPACT_DEP_PRIORITY,
+                counter=counter,
             )
         )
 
@@ -819,6 +991,7 @@ def _impact_and_doc_items(
                 title="related tests",
                 content="\n".join(test_lines),
                 priority=_IMPACT_TEST_PRIORITY,
+                counter=counter,
             )
         )
 
@@ -851,6 +1024,7 @@ def _impact_and_doc_items(
                 title=f"doc {clean_inline(doc_path)}",
                 content="\n".join(lines),
                 priority=_DOC_PRIORITY,
+                counter=counter,
             )
         )
 
@@ -864,6 +1038,7 @@ def _contract_items(
     report: Report,
     *,
     extra_secrets: Sequence[str],
+    counter: Callable[[str], int] = _chars_per_4_tokens,
 ) -> list[PackedItem]:
     contract = load_contract(resolved_contract)
     verification = verify_contract(root, contract, report, run_checks=False)
@@ -885,6 +1060,7 @@ def _contract_items(
             title=f"contract {clean_inline(contract.id)}",
             content="\n".join(lines),
             priority=_CONTRACT_PRIORITY,
+            counter=counter,
         )
     ]
 
@@ -900,8 +1076,14 @@ def optimize_context(
     contract_path: str | None = None,
     include_bodies: bool = False,
     use_cache: bool = True,
+    tokenizer: str = DEFAULT_TOKENIZER,
 ) -> OptimizedContext:
-    """Pack high-signal verification context within ``budget_tokens``."""
+    """Pack high-signal verification context within ``budget_tokens``.
+
+    Records exact model-agnostic UTF-8 byte & character counts alongside token counts
+    under ``tokenizer`` (``chars-per-4``, ``code-aware``, ``auto``, or optional exact
+    ``tiktoken`` BPE encodings ``o200k_base`` / ``cl100k_base`` / ``p50k_base``).
+    """
 
     root_path = Path(root)
     if (
@@ -910,6 +1092,8 @@ def optimize_context(
         or budget_tokens < MIN_BUDGET_TOKENS
     ):
         raise ValueError(f"budget_tokens must be an integer >= {MIN_BUDGET_TOKENS}")
+
+    resolved_tokenizer, exact_tokenizer, counter = resolve_tokenizer(tokenizer)
 
     resolved_contract: Path | None = None
     if contract_path is not None:
@@ -948,10 +1132,16 @@ def optimize_context(
     }
     baseline_paths = sorted(set(changed_paths) | related_tests | related_docs)
     baseline_tokens = 0
+    baseline_bytes = 0
+    baseline_chars = 0
+    baseline_code_aware = 0
     for rel in baseline_paths:
         text = reader.read_text(rel)
         if text is not None:
-            baseline_tokens += estimate_tokens(text)
+            baseline_tokens += counter(text)
+            baseline_bytes += len(text.encode("utf-8"))
+            baseline_chars += len(text)
+            baseline_code_aware += _code_aware_tokens(text)
 
     resolved_map, symbol_source = _resolve_symbol_map(
         root_path,
@@ -963,19 +1153,22 @@ def optimize_context(
     )
 
     candidates: list[PackedItem] = []
-    candidates.extend(_finding_items(active_report, extra_secrets=env_secrets))
-    candidates.extend(_diff_items(changes, extra_secrets=env_secrets))
+    candidates.extend(_finding_items(active_report, extra_secrets=env_secrets, counter=counter))
+    candidates.extend(_diff_items(changes, extra_secrets=env_secrets, counter=counter))
     sym_items, used_symbols = _symbol_items(
         changes,
         reader,
         resolved_map,
         include_bodies=include_bodies,
         extra_secrets=env_secrets,
+        counter=counter,
     )
     if not used_symbols and symbol_map is None and symbol_source != "symbol_map":
         symbol_source = "none"
     candidates.extend(sym_items)
-    candidates.extend(_impact_and_doc_items(impact, reader, extra_secrets=env_secrets))
+    candidates.extend(
+        _impact_and_doc_items(impact, reader, extra_secrets=env_secrets, counter=counter)
+    )
     if contract_path is not None and resolved_contract is not None:
         candidates.extend(
             _contract_items(
@@ -984,6 +1177,7 @@ def optimize_context(
                 resolved_contract,
                 active_report,
                 extra_secrets=env_secrets,
+                counter=counter,
             )
         )
 
@@ -1016,12 +1210,57 @@ def optimize_context(
         round((saved_tokens / baseline_tokens) * 100.0, 2) if baseline_tokens > 0 else 0.0
     )
 
-    metadata: dict[str, object] = {
-        "estimator": "chars-per-4",
-        "estimator_note": (
+    optimized_bytes = sum(len(item.content.encode("utf-8")) for item in packed)
+    optimized_chars = sum(len(item.content) for item in packed)
+    saved_bytes = max(0, baseline_bytes - optimized_bytes)
+    saved_chars = max(0, baseline_chars - optimized_chars)
+    byte_reduction_percent = (
+        round((saved_bytes / baseline_bytes) * 100.0, 2) if baseline_bytes > 0 else 0.0
+    )
+    optimized_code_aware = sum(_code_aware_tokens(item.content) for item in packed)
+
+    if exact_tokenizer:
+        estimator_note = (
+            f"Exact {resolved_tokenizer} BPE token count via optional tiktoken; "
+            "other model families (Claude, Gemini, Llama, non-target GPT encodings) still differ."
+        )
+    elif resolved_tokenizer == "chars-per-4":
+        estimator_note = (
             "Deterministic offline chars-per-4 heuristic estimate (math.ceil(len(text)/4)); "
-            "not vendor BPE exact."
-        ),
+            "not vendor BPE exact across GPT/Claude/Gemini/Llama (especially on dense syntax or non-ASCII text)."
+        )
+    else:
+        estimator_note = (
+            "Deterministic offline code-aware subword/UTF-8 heuristic estimate; "
+            "closer to source-code BPE segmentation than chars-per-4, yet still not exact across all models."
+        )
+
+    packed_min = 0 if optimized_tokens == 0 else min(optimized_tokens, math.floor(optimized_tokens * 0.85))
+    packed_max = 0 if optimized_tokens == 0 else max(optimized_tokens, math.ceil(optimized_tokens * 1.35))
+
+    metadata: dict[str, object] = {
+        "estimator": resolved_tokenizer,
+        "requested_tokenizer": tokenizer,
+        "exact_tokenizer": exact_tokenizer,
+        "exact_bytes_verified": True,
+        "baseline_bytes": baseline_bytes,
+        "optimized_bytes": optimized_bytes,
+        "saved_bytes": saved_bytes,
+        "byte_reduction_percent": byte_reduction_percent,
+        "baseline_chars": baseline_chars,
+        "optimized_chars": optimized_chars,
+        "saved_chars": saved_chars,
+        "baseline_code_aware_tokens": baseline_code_aware,
+        "optimized_code_aware_tokens": optimized_code_aware,
+        "estimated_packed_token_range": {
+            "min": packed_min,
+            "max": packed_max,
+            "note": (
+                "Heuristic cross-model uncertainty band; use byte_reduction_percent for exact "
+                "model-agnostic payload reduction or pass --tokenizer o200k_base/cl100k_base."
+            ),
+        },
+        "estimator_note": estimator_note,
         "include_bodies": include_bodies,
         "use_cache": use_cache,
         "mode": changes.mode,
@@ -1067,12 +1306,22 @@ def _md_fence(content: str) -> str:
 
 def _render_text(opt: OptimizedContext) -> str:
     estimator = clean_inline(opt.metadata.get("estimator", "chars-per-4"))
+    exact_flag = bool(opt.metadata.get("exact_tokenizer", False))
+    mode_label = "exact BPE" if exact_flag else "heuristic; varies across models"
+    bytes_line = ""
+    if "baseline_bytes" in opt.metadata and "optimized_bytes" in opt.metadata:
+        b_base = int(opt.metadata["baseline_bytes"])  # type: ignore[arg-type]
+        b_opt = int(opt.metadata["optimized_bytes"])  # type: ignore[arg-type]
+        b_saved = int(opt.metadata.get("saved_bytes", max(0, b_base - b_opt)))  # type: ignore[arg-type]
+        b_pct = float(opt.metadata.get("byte_reduction_percent", 0.0))  # type: ignore[arg-type]
+        bytes_line = f"  Bytes      {b_opt}/{b_base} UTF-8 B (saved {b_saved} B, {b_pct:.2f}% exact)"
     lines = [
         f"ctxproof v{__version__} \u00b7 optimized context",
         "",
-        f"  Budget     {opt.optimized_tokens}/{opt.budget_tokens} tokens ({estimator} heuristic)",
+        f"  Budget     {opt.optimized_tokens}/{opt.budget_tokens} tokens ({estimator}, {mode_label})",
         f"  Baseline   {opt.baseline_tokens} tokens",
         f"  Saved      {opt.saved_tokens} tokens ({opt.reduction_percent:.2f}%)",
+        *([bytes_line] if bytes_line else []),
         f"  Truncated  {'yes' if opt.truncated else 'no'} "
         f"({len(opt.items)} packed, {len(opt.omitted)} omitted)",
         "",
@@ -1108,19 +1357,37 @@ def _render_markdown(opt: OptimizedContext) -> str:
     from .render import _md_table_code, _md_text
 
     estimator = clean_inline(opt.metadata.get("estimator", "chars-per-4"))
+    exact_flag = bool(opt.metadata.get("exact_tokenizer", False))
+    mode_note = (
+        f"exact `{estimator}` BPE; other model families still vary"
+        if exact_flag
+        else f"deterministic `{estimator}` heuristic; not exact across GPT/Claude/Gemini/Llama"
+    )
+    byte_rows: list[str] = []
+    if "baseline_bytes" in opt.metadata and "optimized_bytes" in opt.metadata:
+        b_base = int(opt.metadata["baseline_bytes"])  # type: ignore[arg-type]
+        b_opt = int(opt.metadata["optimized_bytes"])  # type: ignore[arg-type]
+        b_saved = int(opt.metadata.get("saved_bytes", max(0, b_base - b_opt)))  # type: ignore[arg-type]
+        b_pct = float(opt.metadata.get("byte_reduction_percent", 0.0))  # type: ignore[arg-type]
+        byte_rows = [
+            f"| Baseline UTF-8 bytes (exact) | {b_base} |",
+            f"| Optimized UTF-8 bytes (exact) | {b_opt} |",
+            f"| Saved UTF-8 bytes (exact) | {b_saved} ({b_pct:.2f}%) |",
+        ]
     lines = [
         "# ctxproof optimized context",
         "",
         f"**Budget:** `{opt.optimized_tokens}/{opt.budget_tokens}` tokens "
-        f"(deterministic `{estimator}` heuristic; not vendor BPE exact) "
+        f"({mode_note}) "
         f"\u00b7 **Saved:** `{opt.saved_tokens}` tokens (`{opt.reduction_percent:.2f}%`) "
         f"\u00b7 **Truncated:** `{'yes' if opt.truncated else 'no'}`",
         "",
         "| Metric | Value |",
         "|---|---|",
-        f"| Baseline tokens | {opt.baseline_tokens} |",
-        f"| Optimized tokens | {opt.optimized_tokens} |",
-        f"| Saved tokens | {opt.saved_tokens} ({opt.reduction_percent:.2f}%) |",
+        f"| Baseline tokens ({estimator}) | {opt.baseline_tokens} |",
+        f"| Optimized tokens ({estimator}) | {opt.optimized_tokens} |",
+        f"| Saved tokens ({estimator}) | {opt.saved_tokens} ({opt.reduction_percent:.2f}%) |",
+        *byte_rows,
         f"| Packed items | {len(opt.items)} |",
         f"| Omitted items | {len(opt.omitted)} |",
         "",

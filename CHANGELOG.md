@@ -5,6 +5,52 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.1] - 2027-01-02
+
+Model-agnostic exact UTF-8 byte accounting, optional exact `tiktoken` BPE
+tokenization (`ctxproof[tokens]`), calibrated `code-aware` heuristic, and
+reproducible independent benchmarks across five pinned external open-source
+repositories.
+
+### Added
+
+- **Multi-tokenizer & exact byte tracking in `ctxproof/token_opt.py`, `ctxproof/cli.py`, and `ctxproof/mcp.py`:**
+  - Every `optimize_context` / `ctxproof context` (`pack`) / `ctxproof_optimize_context`
+    run now reports exact UTF-8 byte and character metrics (`baseline_bytes`,
+    `optimized_bytes`, `saved_bytes`, `byte_reduction_percent`, `baseline_chars`,
+    `optimized_chars`, `saved_chars`) plus a clear cross-model variance notice
+    (`estimator_note`).
+  - Added `--tokenizer` (`auto`, `chars-per-4`, `code-aware`, `o200k_base`,
+    `cl100k_base`, `p50k_base`) on CLI and MCP schemas, plus `doctor --json`
+    tokenizer capability discovery (`available_tokenizers()`).
+  - Added optional `ctxproof[tokens]` extra (`tiktoken>=0.7`) in `pyproject.toml`
+    while keeping core `dependencies = []` unchanged. `--tokenizer auto` checks
+    for local `tiktoken` + cached vocabularies without making network requests.
+- **Independent external OSS benchmark harness (`scripts/benchmark_independent.py`, `docs/engineering/INDEPENDENT_BENCHMARKS.md`):**
+  - Benchmarked `scan` (cold vs warm cache + `tracemalloc` peak heap),
+    `build_symbol_map`, `detect_context_rot`, `validate_instructions`, and
+    `optimize_context` against five pinned external repositories (`pallets/click`,
+    `psf/requests`, `go-chi/chi`, `sindresorhus/ky`, and `BurntSushi/ripgrep` —
+    `824` tracked files, `207` changed files, `5,361` indexed symbols), recording
+    `92.97%`–`98.59%` byte reduction (`96.64%` mean) and `92.55%`–`98.34%` exact
+    `o200k_base` BPE reduction (`95.98%` mean), plus `1.43x`–`7.39x` scan cache
+    speedups and empirical cross-model tokenizer divergence (`1.597x` on
+    multilingual UTF-8 text).
+
+### Fixed
+
+- Refined `SP001`/`SP003` credential identifier matching (`ctxproof/rules/security.py`)
+  to split camelCase/snake_case sub-words cleanly so tokenizer metadata variables
+  (`tokenizer`, `default_tokenizer`, `tokens`, `token_mode`) no longer trigger false
+  positives while preserving credential detections (`authToken`, `api_token`, etc.).
+- Updated CycloneDX 1.5 SBOM generation (`scripts/generate_sbom.py`) to record
+  optional `[parsers]`/`[treesitter]` and `[tokens]` components cleanly alongside
+  `[signing]` while preserving `"ctxproof:runtime_dependencies": "0"`.
+- Synchronized repository description and release documentation references (`29` rules
+  including `ROT001`–`ROT004`).
+
+---
+
 ## [2.3.0] - 2027-01-02
 
 Repository symbol indexing, token-budget context optimization, context rot

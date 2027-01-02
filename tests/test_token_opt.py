@@ -18,9 +18,12 @@ from ctxproof.token_opt import (
     OmittedItem,
     OptimizedContext,
     PackedItem,
+    available_tokenizers,
+    count_tokens,
     estimate_tokens,
     optimize_context,
     render_optimized_context,
+    resolve_tokenizer,
 )
 from tests.helpers import GitRepo
 
@@ -241,6 +244,11 @@ class OptimizationEngineTests(unittest.TestCase):
 
             # Estimator metadata never claims vendor BPE exactness
             self.assertEqual(opt.metadata["estimator"], "chars-per-4")
+            self.assertFalse(opt.metadata["exact_tokenizer"])
+            self.assertTrue(opt.metadata["exact_bytes_verified"])
+            self.assertGreater(opt.metadata["baseline_bytes"], opt.metadata["optimized_bytes"])
+            self.assertGreater(opt.metadata["byte_reduction_percent"], 0.0)
+            self.assertIn("estimated_packed_token_range", opt.metadata)
             note = str(opt.metadata.get("estimator_note", "")).lower()
             self.assertIn("chars-per-4", note)
             self.assertIn("not", note)
@@ -591,6 +599,59 @@ class OptimizationEngineTests(unittest.TestCase):
             self.assertIn("scan_fallback", opt.metadata)
             self.assertGreater(opt.baseline_tokens, 0)
             self.assertTrue(any(i.kind == "symbol" and "alpha" in i.content for i in opt.items))
+
+    def test_code_aware_and_optional_tiktoken_tokenizer_modes(self) -> None:
+        sample = "def process_order(order_id: str) -> dict[str, int]:\n    return {'أمر': 1}\n"
+        self.assertGreater(count_tokens(sample, tokenizer="code-aware"), count_tokens("a", tokenizer="code-aware"))
+        self.assertGreater(
+            count_tokens("تقدير التوكنز عبر النماذج", tokenizer="code-aware"),
+            count_tokens("تقدير التوكنز عبر النماذج", tokenizer="chars-per-4"),
+        )
+        with self.assertRaises(ValueError):
+            resolve_tokenizer("unsupported-tokenizer")
+
+        with mock.patch("ctxproof.token_opt.importlib.util.find_spec", return_value=None):
+            with mock.patch.dict(sys.modules, {"tiktoken": None}):
+                with self.assertRaises(ValueError):
+                    resolve_tokenizer("o200k_base")
+                name, exact, _ = resolve_tokenizer("auto")
+                self.assertEqual(name, "code-aware")
+                self.assertFalse(exact)
+                avail = available_tokenizers()
+                self.assertFalse(avail["tiktoken_available"])
+
+        fake_tiktoken = types.ModuleType("tiktoken")
+
+        class _FakeEnc:
+            def encode(self, text: str, **_kwargs) -> list[int]:
+                return list(range(len(text.split()) + text.count(":")))
+
+        fake_tiktoken.get_encoding = mock.Mock(return_value=_FakeEnc())  # type: ignore[attr-defined]
+        with mock.patch.dict(sys.modules, {"tiktoken": fake_tiktoken}):
+            with GitRepo({"src/app.py": "def fn(x: int) -> int:\n    return x\n"}) as repo:
+                repo.write("src/app.py", "def fn(x: int) -> int:\n    return x + 1\n")
+                changes = collect_changes(repo.root)
+                report = _make_report(repo.root.name, changes)
+                opt_exact = optimize_context(
+                    repo.root, changes, config=Config(), report=report, tokenizer="cl100k_base"
+                )
+                self.assertEqual(opt_exact.metadata["estimator"], "cl100k_base")
+                self.assertTrue(opt_exact.metadata["exact_tokenizer"])
+                self.assertIn("exact BPE", render_optimized_context(opt_exact, "text"))
+
+                opt_auto = optimize_context(
+                    repo.root, changes, config=Config(), report=report, tokenizer="auto"
+                )
+                self.assertEqual(opt_auto.metadata["estimator"], "o200k_base")
+                self.assertTrue(opt_auto.metadata["exact_tokenizer"])
+
+                opt_ca = optimize_context(
+                    repo.root, changes, config=Config(), report=report, tokenizer="code-aware"
+                )
+                self.assertEqual(opt_ca.metadata["estimator"], "code-aware")
+                self.assertFalse(opt_ca.metadata["exact_tokenizer"])
+                self.assertIn("Bytes", render_optimized_context(opt_ca, "text"))
+                self.assertIn("Saved UTF-8 bytes", render_optimized_context(opt_ca, "markdown"))
 
 
 if __name__ == "__main__":

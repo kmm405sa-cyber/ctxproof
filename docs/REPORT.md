@@ -6,12 +6,12 @@
 
 | | |
 |---|---|
-| Version | 2.3.0 |
+| Version | 2.3.1 |
 | Date | January 2027 |
 | License | MIT |
-| Runtime | Python 3.11+ and Git; zero mandatory runtime dependencies (optional `[signing]` via `cryptography>=42.0`, optional `[parsers]` via `tree-sitter>=0.22`) |
-| Validation | 554 tests on Windows 11 CPython 3.11.1 (`550 passed, 4 symlink skips`); `87.35%` statement / `84.16%` branch coverage (`coverage --branch`); Hypothesis fuzzing (`1,650` inputs, `0` failures); AST mutation testing (`40/48` killed = `83.3%`); wheel/sdist + Windows PyInstaller binary smoke |
-| Release | Release branch `release/v2.3.0` prepared for `main` merge, annotated tag `v2.3.0`, [GitHub Release v2.3.0](https://github.com/kmm405sa-cyber/ctxproof/releases/tag/v2.3.0), and [PyPI (`ctxproof`)](https://pypi.org/project/ctxproof/) with wheel, sdist, CycloneDX SBOM, `SHA256SUMS`, and Windows standalone binary |
+| Runtime | Python 3.11+ and Git; zero mandatory runtime dependencies (optional `[signing]` via `cryptography>=42.0`, optional `[parsers]` via `tree-sitter>=0.22`, optional `[tokens]` via `tiktoken>=0.7`) |
+| Validation | 560 tests on Windows 11 CPython 3.11.1 (`.venv`: `556 passed, 4 symlink skips`), plus `58/58` passed with `tiktoken 0.14.0`; `87.40%` statement / `77.59%` branch coverage (`84.27%` combined via `coverage.json`); Hypothesis fuzzing (`1,650` inputs, `0` failures); AST mutation testing (`31/48` killed = `64.6%`); wheel/sdist + Windows PyInstaller binary smoke |
+| Release | Prepared on `main` for annotated tag `v2.3.1`, [GitHub Releases](https://github.com/kmm405sa-cyber/ctxproof/releases), and [PyPI (`ctxproof`)](https://pypi.org/project/ctxproof/) with wheel, sdist, CycloneDX SBOM, `SHA256SUMS`, and Windows standalone binary |
 | Hosted CI | Workflows pinned and local release matrix verified on Windows; remote GitHub Actions, Linux containers (`bwrap`/`firejail`/native `tree_sitter` bindings), and macOS runners remain `NOT TESTED locally` (see [RELEASE_READINESS.md](engineering/RELEASE_READINESS.md)) |
 
 ---
@@ -44,7 +44,7 @@ describes it, the tests that should cover it, the secrets that must not ship wit
 it, the repository conventions it is expected to respect, and - for AI-agent work -
 whether the claims made about the change are actually true.
 
-`ctxproof` 2.3.0 builds on the 2.0–2.2 foundation as an offline, deterministic
+`ctxproof` 2.3.1 builds on the 2.0–2.3.0 foundation as an offline, deterministic
 verification CLI, context-intelligence toolkit, and read-only MCP server that turns
 a git diff, repository state, external operator policy, agent instructions, and an
 optional structured or natural-language task contract into checkable, optionally signed
@@ -67,20 +67,20 @@ evidence:
   Evidence manifests bind contract digest, claim results, scan summary, `HEAD` and
   worktree content; later edits make the manifest stale.
 
-What 2.3.0 ships (cumulatively across 2.1.0–2.3.0):
+What 2.3.1 ships (cumulatively across 2.1.0–2.3.1):
 
-| Area | Delivered through 2.3.0 |
+| Area | Delivered through 2.3.1 |
 |---|---|
 | Rules | 29 deterministic rules across 9 categories (`DEP002`, `AST003`–`AST004`, `TST004`, and `ROT001`–`ROT004` context rot checks added over 2.0) with per-rule error isolation |
-| Context & Parsers | Python AST analysis, 15 `syntax-aware` lexical tokenizers (`ctxproof-lexer-v1`), optional bounded Tree-sitter CST (`ctxproof[parsers]`), cached Repository Symbol Map (`ctxproof map`), Token Optimization Engine (`ctxproof context`), and Agent Instructions Validator (`INS001`–`INS006`) |
+| Context & Parsers | Python AST analysis, 15 `syntax-aware` lexical tokenizers (`ctxproof-lexer-v1`), optional bounded Tree-sitter CST (`ctxproof[parsers]`), cached Repository Symbol Map (`ctxproof map`), Token Optimization Engine (`ctxproof context` with exact UTF-8 byte counters, calibrated `code-aware`, offline-safe `auto`, and optional `ctxproof[tokens]` BPE encoders), and Agent Instructions Validator (`INS001`–`INS006`) |
 | Policy | Trusted external operator policy (`--policy PATH`), refused if in-repo, with non-weakening `extends` inheritance, detached Ed25519 policy signatures, and package/execution gates (`ctxproof policy check`) |
 | Agent & Hook Verification | Schema 1 & 2 TOML contracts (`[scope]`, 15 claim kinds, 7 verification states), offline natural-language claim extraction (`agent verify --text`, `UNVERIFIABLE` guards), passive loop-guarded Claude Code `Stop` hook, dry-run-first `docs repair` & diff-scoped `format`, structured test evidence (`JUnit XML`, TAP, `unittest`, `pytest`), centralized `execsec`, and fail-closed `--require-sandbox` |
 | Evidence & signing | Evidence schema 2 (`repository.identity`, `state.tree`, submodules, `reproducible_digest`, nonces), legacy v1 verify compat, optional Ed25519 signing via `ctxproof[signing]` (`keygen`, `sign`, trust stores, rotation, revocation), and deterministic `.zip` verification bundles (`evidence bundle` / `verify-bundle`) |
 | Resource & path hardening | Centralized `budgets.py`, XXE-safe XML, JSON depth bounds, `O_NOFOLLOW` + regular-file TOCTOU checks, Windows device/UNC/junction/collision checks, isolated git config (`fsmonitor=false`), hardened **14-tool** read-only MCP stdio server |
 | Packaging & Binary | Integrity-checked out-of-repo incremental cache (`--no-cache`), `--quiet`/`--verbose`, `completions`, CycloneDX 1.5 SBOM, and standalone native binary automation (`scripts/build_binary.py`, verified on Windows `ctxproof.exe`) |
-| Validation | **554 tests** on Windows 11 (`550 passed, 4 Windows symlink skips`), `87.35%` statement / `84.16%` branch coverage, Hypothesis fuzzing (`1,650` inputs, `0` failures), AST mutation testing (`40/48` killed = `83.3%`) across 6 critical security modules |
+| Validation | **560 tests** on Windows 11 (`.venv`: `556 passed, 4 Windows symlink skips`), plus **58/58 passed** with `tiktoken 0.14.0`; `87.40%` statement / `77.59%` branch coverage (`84.27%` combined); Hypothesis fuzzing (`1,650` inputs, `0` failures); AST mutation testing (`31/48` killed = `64.6%`); independent 5-repo OSS benchmark (`benchmark-independent-v2.3.1.json`) |
 
-Intentionally **deferred** beyond 2.3.0 (not advertised as available):
+Intentionally **deferred** beyond 2.3.1 (not advertised as available):
 local web dashboard, VS Code extension (specification in [VSCODE_ROADMAP.md](VSCODE_ROADMAP.md)), GitHub App, inter-procedural whole-program taint/data-flow analysis, and online vulnerability databases.
 
 ---
@@ -529,7 +529,7 @@ config changes like code.
 
 ## 8. Validation
 
-Validation for `2.3.0` ran locally on Windows 11 (`AMD64`, CPython `3.11.1` `.venv` with optional `[signing]` and dev tools, `git version 2.56.1.windows.1`). Standalone `-I` multi-interpreter sweeps, native Linux containers (`bwrap`/`firejail`/symlink), macOS hardware, native `tree_sitter` grammar wheels, and hosted GitHub Actions runners were **not verified locally** during this pass and are recorded transparently as `NOT TESTED locally` in [TEST_RESULTS.md](engineering/TEST_RESULTS.md)
+Validation for `2.3.1` ran locally on Windows 11 (`AMD64`, CPython `3.11.1` `.venv` with optional `[signing]` and dev tools, plus `Python 3.11.1` with `tiktoken 0.14.0`, `git version 2.56.1.windows.1`). Standalone `-I` multi-interpreter sweeps, native Linux containers (`bwrap`/`firejail`/symlink), macOS hardware, native `tree_sitter` grammar wheels, and hosted GitHub Actions runners were **not verified locally** during this pass and are recorded transparently as `NOT TESTED locally` in [TEST_RESULTS.md](engineering/TEST_RESULTS.md)
 and [RELEASE_READINESS.md](engineering/RELEASE_READINESS.md).
 
 ### 8.1 Test suite, coverage, fuzzing & mutation testing
@@ -538,12 +538,13 @@ and [RELEASE_READINESS.md](engineering/RELEASE_READINESS.md).
 python -m unittest discover -s tests -t . -v
 ```
 
-**554 tests across unit, integration, security, and packaging test suites**:
+**560 tests across unit, integration, security, benchmark, and packaging test suites**:
 
-- Windows 11 CPython `3.11.1` (`.venv`): **550 passed, 4 skipped (Windows symlink privilege), 0 failed, 0 errors** (`275.365s` under branch coverage).
-- Branch coverage (`coverage run --branch --source=ctxproof`): **`87.35%` statements (`12,759 / 14,606`), `84.16%` branches (`5,775 / 6,862`), `86.33%` combined** (`coverage report` totals row `84%`).
+- Windows 11 CPython `3.11.1` (`.venv`, without `tiktoken`): **556 passed, 4 skipped (Windows symlink privilege), 0 failed, 0 errors** (`260.760s` under branch coverage).
+- Windows 11 CPython `3.11.1` (with `tiktoken 0.14.0` installed): **58 passed, 0 failed** across `tests.test_security`, `tests.test_token_opt`, `tests.test_mcp`, `tests.test_v23_integration`, and `tests.test_benchmark_independent` (`37.348s`).
+- Branch coverage (`coverage run --branch --source=ctxproof`): **`87.40%` statements (`12,897 / 14,756`), `77.59%` branches (`5,371 / 6,922` full + `1,093` partial), `84.27%` combined** (`coverage report` totals row `84%`).
 - Hypothesis fuzzing (`scripts/fuzz_harness.py --iterations 150`, `hypothesis 6.179.0`): **`1,650` generated inputs across `11` parser/archive/MCP/render targets, `0` failures**.
-- AST mutation testing (`scripts/mutation_test.py --max-mutants 8`): **`40 / 48` sampled mutants killed (`83.3%`)** across `budgets.py` (`7/8`), `execsec.py` (`4/8`), `signing.py` (`6/8`), `policy.py` (`8/8`), `astpy.py` (`7/8`), and `archives.py` (`8/8`). See [TEST_RESULTS.md](engineering/TEST_RESULTS.md) for full surviving-site tables.
+- AST mutation testing (`scripts/mutation_test.py --max-mutants 8`): **`31 / 48` sampled mutants killed (`64.6%`)** across `budgets.py` (`7/8`), `archives.py` (`6/8`), `signing.py` (`5/8`), `policy.py` (`5/8`), `execsec.py` (`4/8`), and `astpy.py` (`4/8`). See [TEST_RESULTS.md](engineering/TEST_RESULTS.md) for surviving-site tables.
 
 ### 8.2 Self-scan & static checks
 
@@ -560,8 +561,8 @@ python scripts/check_links.py
 
 Built cleanly via `python -m build --outdir dist`, checked with `twine check --strict`, and smoke-tested in a fresh `--no-deps` virtualenv alongside PyInstaller standalone binary packaging (`scripts/build_binary.py --distpath dist-binary --smoke-test`):
 
-- `ctxproof-2.3.0-py3-none-any.whl` and `ctxproof-2.3.0.tar.gz`: `twine check --strict` **`PASSED`**, zero-dependency entry points (`ctxproof --version` -> `ctxproof 2.3.0`, `ctxproof rules --json`, `ctxproof doctor --json`) verified cleanly.
-- CycloneDX 1.5 SBOM (`dist/ctxproof-2.3.0.cdx.json`) and GNU `SHA256SUMS` generated and attached alongside standalone Windows binary artifacts on [GitHub Release v2.3.0](https://github.com/kmm405sa-cyber/ctxproof/releases/tag/v2.3.0).
+- `ctxproof-2.3.1-py3-none-any.whl` and `ctxproof-2.3.1.tar.gz`: `twine check --strict` **`PASSED`**, zero-dependency entry points (`ctxproof --version` -> `ctxproof 2.3.1`, `ctxproof rules --json`, `ctxproof doctor --json`) verified cleanly.
+- CycloneDX 1.5 SBOM (`dist/ctxproof.cdx.json`) and GNU `SHA256SUMS` generated alongside standalone Windows binary artifacts (`ctxproof-2.3.1-windows-amd64.exe`).
 
 ### 8.4 Validation not executed locally
 
@@ -571,6 +572,8 @@ Built cleanly via `python -m build --outdir dist`, checked with `twine check --s
 ---
 
 ## 9. Benchmarks
+
+### 9.1 Synthetic Local Scale Fixtures
 
 `scripts/benchmark.py` creates disposable repositories (50, 500 and 1,500 tracked
 files), applies deterministic working-tree changes (6, 51 and 101 files), and times
@@ -589,8 +592,25 @@ Renderer median timings and output sizes at the medium scenario (`29` SARIF rule
 descriptors): text `0.06 ms / 691 B`; JSON `0.41 ms / 18,100 B`; Markdown `0.66 ms / 4,686 B`;
 SARIF `0.74 ms / 33,102 B`; HTML `0.56 ms / 14,174 B`; JUnit `0.16 ms / 1,069 B`.
 Out-of-repo content-addressed AST caching saved **19.4%** (`medium`) and **30.0%** (`large`),
-while peak traced heap stayed within `64.53 MB`–`65.79 MB`. These are single-machine numbers,
-not a universal performance guarantee.
+while peak traced heap stayed within `64.53 MB`–`65.79 MB`.
+
+### 9.2 Independent External OSS Benchmarks (`v2.3.1`)
+
+To verify performance and context compression outside synthetic generators,
+`scripts/benchmark_independent.py` measured `ctxproof 2.3.1` against **5 pinned third-party
+open-source repositories** (`824` tracked files, `207` changed files, `5,361` indexed
+symbols) on Windows 11 (`AMD64`, CPython `3.11.1`, `tiktoken 0.14.0`):
+
+| Repository | Language | Scan Cold -> Warm (ms) | Map Cold -> Warm (ms) | Candidate Byte Reduction | Strict Raw `o200k_base` -> Packed (`--tokenizer o200k_base`) | Exact BPE Reduction |
+|---|---|---:|---:|---:|---|---|
+| `pallets/click` | Python | `11,643.57` -> `3,333.70` (`3.49x`) | `1,073.59` -> `747.15` (`1.44x`) | **`98.59%`** | `227,779` -> `3,995` | **`98.25%`** |
+| `psf/requests` | Python | `1,969.84` -> `1,377.61` (`1.43x`) | `457.72` -> `338.19` (`1.35x`) | **`96.46%`** | `28,423` -> `1,720` | **`93.95%`** |
+| `go-chi/chi` | Go | `3,847.30` -> `1,435.89` (`2.68x`) | `865.42` -> `254.71` (`3.40x`) | **`92.97%`** | `53,613` -> `3,994` | **`92.55%`** |
+| `sindresorhus/ky` | TS | `15,565.12` -> `2,106.93` (`7.39x`) | `1,612.21` -> `423.98` (`3.80x`) | **`96.73%`** | `124,952` -> `3,995` | **`96.80%`** |
+| `BurntSushi/ripgrep` | Rust | `7,940.10` -> `1,959.40` (`4.05x`) | `1,937.67` -> `381.85` (`5.07x`) | **`98.45%`** | `241,608` -> `4,020` | **`98.34%`** |
+
+- **Aggregate across 5 external repos:** `96.64%` mean candidate UTF-8 byte reduction (`92.97%`–`98.59%`), `95.98%` mean exact `o200k_base` token reduction vs. strict raw changed files (`92.55%`–`98.34%`), and `64.43 MB`–`68.79 MB` peak heap.
+- **Cross-model tokenizer caveat:** On multilingual UTF-8 prose, `cl100k_base` (`99` tokens) and `o200k_base` (`62` tokens) differ by `1.597x`, while `chars-per-4` underestimates Rust packed payloads by `-23.19%`. Use exact UTF-8 byte counters or optional `ctxproof[tokens]` (`tiktoken`) when exact OpenAI BPE budget enforcement is needed, and consume `items[*].content` JSON output when omitting the verbose Markdown appendix on large diffs. Complete data: [INDEPENDENT_BENCHMARKS.md](engineering/INDEPENDENT_BENCHMARKS.md).
 
 ---
 

@@ -1,9 +1,9 @@
 schema = 2
 
 [task]
-id = "ctxproof-v2.3.0"
-title = "CTXPROOF v2.3.0 verification, context intelligence, and release readiness"
-description = "Self-verification contract for v2.3.0 Tree-sitter engine, symbol map, token optimizer, context rot, instructions validator, hooks, NL claims, docs repair, diff format, and native binary packaging."
+id = "ctxproof-v2.3.1"
+title = "CTXPROOF v2.3.1 independent benchmarks, tokenizer exactness, and release readiness"
+description = "Self-verification contract for v2.3.1 multi-tokenizer context packing (UTF-8 bytes, heuristics, optional tiktoken), independent OSS benchmark suite, and Tree-sitter/context/rot/NL-claim release readiness."
 
 [scope]
 allowed_paths = [
@@ -38,7 +38,7 @@ sandbox_hint = "restricted-direct-or-sandbox"
 
 [[claims]]
 id = "C1"
-statement = "Core CTXPROOF Python modules changed for v2.3.0"
+statement = "Core CTXPROOF Python modules changed for v2.3.1"
 kind = "file_changed"
 path = "ctxproof/*.py"
 

@@ -131,6 +131,22 @@ class SecretRuleTests(unittest.TestCase):
             repo.write("tests/test_auth.py", f'x = 1\nsigning_key = "{value}"\n')
             self.assertEqual(by_rule(repo.scan(), "SP003"), [])
 
+    def test_sp001_ignores_tokenizer_and_plural_token_metadata_while_catching_auth_tokens(self) -> None:
+        sample_auth = "Val9876" + "54321Unit"
+        content = (
+            "x = 1\n"
+            'default_tokenizer = "chars-per-4"\n'
+            'tokenizer = "o200k_base"\n'
+            'tokens = "tiktoken-bpe-cache"\n'
+            'token_mode = "code-aware"\n'
+            f'authToken = "{sample_auth}"\n'
+        )
+        with GitRepo({"src/settings.py": "x = 1\n"}) as repo:
+            repo.write("src/settings.py", content)
+            findings = by_rule(repo.scan(), "SP001")
+            self.assertEqual(len(findings), 1)
+            self.assertIn("authtoken", findings[0].message)
+
     def test_existing_secret_line_is_not_reported_when_only_surroundings_change(self) -> None:
         with GitRepo({"src/settings.py": f'key = "{AWS_KEY}"\n'}) as repo:
             repo.write("src/settings.py", f'key = "{AWS_KEY}"\n# trailing note\n')

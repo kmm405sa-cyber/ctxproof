@@ -709,10 +709,12 @@ class McpV23ToolsTests(unittest.TestCase):
         sym_data = json.loads(sym_res["content"][0]["text"])
         self.assertEqual(sym_data["returned_symbols"], 1)
 
-        opt_res = self._call(2, "ctxproof_optimize_context", {"budget": 1500, "format": "json"})["result"]
+        opt_res = self._call(2, "ctxproof_optimize_context", {"budget": 1500, "tokenizer": "code-aware", "format": "json"})["result"]
         self.assertFalse(opt_res["isError"])
         opt_data = json.loads(opt_res["content"][0]["text"])
         self.assertEqual(opt_data["budget_tokens"], 1500)
+        self.assertEqual(opt_data["metadata"]["estimator"], "code-aware")
+        self.assertTrue(opt_data["metadata"]["exact_bytes_verified"])
 
         rot_res = self._call(3, "ctxproof_context_rot", {"repo": True, "format": "json"})["result"]
         self.assertFalse(rot_res["isError"])
@@ -740,6 +742,7 @@ class McpV23ToolsTests(unittest.TestCase):
             _call(10, "ctxproof_symbol_map", {"limit": 0}),
             _call(11, "ctxproof_symbol_map", {"max_tokens": True}),
             _call(12, "ctxproof_optimize_context", {"budget": 10}),
+            _call(17, "ctxproof_optimize_context", {"budget": 200, "tokenizer": "invalid_model"}),
             _call(13, "ctxproof_context_rot", {"repo": True, "base": "HEAD"}),
             _call(14, "ctxproof_validate_instructions", {"max_tokens_warning": -5}),
             _call(15, "ctxproof_verify_nl_claims", {"text": ""}),

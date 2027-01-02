@@ -24,10 +24,12 @@ class V23CliIntegrationTests(unittest.TestCase):
             self.assertEqual(sym_payload["returned_symbols"], 1)
             self.assertEqual(sym_payload["symbols"][0]["qualified_name"], "compute_tax")
 
-            code, out, err = invoke(["-C", str(repo.root), "context", "--budget", "2000", "--format", "json"])
+            code, out, err = invoke(["-C", str(repo.root), "context", "--budget", "2000", "--tokenizer", "code-aware", "--format", "json"])
             self.assertEqual(code, 0, err)
             opt_payload = json.loads(out)
             self.assertEqual(opt_payload["budget_tokens"], 2000)
+            self.assertEqual(opt_payload["metadata"]["estimator"], "code-aware")
+            self.assertTrue(opt_payload["metadata"]["exact_bytes_verified"])
             self.assertGreaterEqual(opt_payload["optimized_tokens"], 1)
 
             code, out, err = invoke(["-C", str(repo.root), "pack", "--budget", "2000", "--format", "markdown"])

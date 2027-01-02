@@ -1,4 +1,4 @@
-# AI Coding Agent Integrations (CTXPROOF v2.3.0)
+# AI Coding Agent Integrations (CTXPROOF v2.3.1)
 
 Independent verification separates what an autonomous or interactive coding tool
 *reports* from what is deterministically true in the repository.
@@ -51,7 +51,7 @@ Start CTXPROOF as a read-only stdio MCP server (`ctxproof mcp`):
 | `ctxproof_check` | Run enabled rule checks across diff scope (`base`, `staged`, `format`) | No |
 | `ctxproof_verify_contract` | Verify `.ctxproof-contract.toml` claims passively (`run_checks=False`) | No |
 | `ctxproof_symbol_map` | Query indexed symbol definitions, signatures, and dependents | No |
-| `ctxproof_optimize_context` | Pack token-budgeted findings, diff hunks, and symbol signatures | No |
+| `ctxproof_optimize_context` | Pack token-budgeted findings, diff hunks, and symbol signatures (`--tokenizer`: `chars-per-4`, `code-aware`, `o200k_base`, `cl100k_base`, `p50k_base`, `auto`) with exact UTF-8 byte savings | No |
 | `ctxproof_context_rot` | Detect stale paths, removed symbols, and contradictory instructions | No |
 | `ctxproof_validate_instructions` | Audit CLAUDE.md, AGENTS.md, and agent rule files passively | No |
 | `ctxproof_verify_nl_claims` | Extract and passively verify claims from prose task summaries | No |

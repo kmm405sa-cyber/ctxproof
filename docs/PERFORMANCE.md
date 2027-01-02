@@ -1,4 +1,4 @@
-# Performance Methodology & Benchmarks (CTXPROOF v2.3.0)
+# Performance Methodology & Benchmarks (CTXPROOF v2.3.1)
 
 `ctxproof` measures offline verification speed, incremental AST/symbol cache behavior,
 import graph latency, renderer overhead, and peak memory with deterministic
@@ -10,7 +10,19 @@ temporary Git repositories using `scripts/benchmark.py`.
 - **Measurements:** Wall-clock median timings via `time.perf_counter()` across `scan()` (no-cache vs warm cache), CLI `check --format json`, `agent verify`, `evidence create`, `evidence verify`, import graph construction (`depgraph`), and peak Python heap allocation (`tracemalloc`).
 - **Scope caveat:** Local results reflect one Windows workstation environment (`Windows-10-10.0.26300-SP0`, `AMD64`, `16` logical CPUs, `CPython 3.11.1`, `git version 2.56.1.windows.1`) running all 29 rules including context rot checks (`ROT001`–`ROT004`); Linux, macOS, network filesystems, and repositories with larger dependency trees differ.
 
-## Summary Results (`ctxproof 2.3.0`)
+## Independent External OSS Benchmarks (`ctxproof 2.3.1`)
+
+Evaluated across **5 pinned third-party repositories** (`pallets/click`, `psf/requests`, `go-chi/chi`, `sindresorhus/ky`, `BurntSushi/ripgrep`; `824` tracked files, `207` changed files, `5,361` symbols) with exact `tiktoken 0.14.0` BPE verification on Windows 11 (`AMD64`, `16` logical CPUs, CPython `3.11.1`):
+
+- **Packed candidate byte reduction (`chars-per-4` default):** `92.97%` – `98.59%` (mean **`96.64%`**).
+- **Exact `o200k_base` BPE reduction vs. strict raw changed files:** `92.55%` – `98.34%` (mean **`95.98%`**).
+- **Warm cache speedup (`scan` / `map`):** `1.43x` – `7.39x` (`scan`), `1.35x` – `5.07x` (`map`); peak heap `64.43`–`68.79 MB`.
+
+Full tables, Markdown appendix caveats, and cross-model tokenizer accuracy analysis: [engineering/INDEPENDENT_BENCHMARKS.md](engineering/INDEPENDENT_BENCHMARKS.md) and [`engineering/benchmark-independent-v2.3.1.json`](engineering/benchmark-independent-v2.3.1.json).
+
+---
+
+## Synthetic Baseline Summary (`ctxproof 2.3.0`)
 
 | Scenario | Cold Scan | Warm Cache Scan | Agent Verify | Evidence Create | Evidence Verify | Peak Memory |
 |---|---:|---:|---:|---:|---:|---:|
@@ -24,5 +36,9 @@ Full raw measurements, renderer timings (`text`, `json`, `markdown`, `sarif` wit
 ## Reproduce Locally
 
 ```bash
+# Synthetic workload suite
 python scripts/benchmark.py --json-out docs/engineering/benchmark-v2.3.0.json
+
+# External open-source repository suite (Python, Go, TypeScript, Rust + tiktoken cross-check)
+python scripts/benchmark_independent.py --keep-repos --repos-dir .bench-repos --json-out bench-independent.json
 ```

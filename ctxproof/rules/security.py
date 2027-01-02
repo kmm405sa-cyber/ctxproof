@@ -57,10 +57,89 @@ _URL_CREDENTIAL_RE = re.compile(
     r"\b[a-zA-Z][a-zA-Z0-9+.-]*://[^/\s:@]+:(?P<password>[^/\s@]+)@[^\s/]+"
 )
 
-_SECRET_NAME_HINT = re.compile(
-    r"(?i)(?:api[_-]?key|apikey|secret|token|password|passwd|credential|"
+_NON_TOKEN_SECRET_HINT = re.compile(
+    r"(?i)(?:api[_-]?key|apikey|secret|password|passwd|credential|"
     r"private[_-]?key|access[_-]?key)"
 )
+_ENTROPY_EXTRA_HINT = re.compile(
+    r"(?i)(?:signing[_-]?key|encryption[_-]?key|passphrase|master[_-]?key|hmac[_-]?key|salt)"
+)
+_IDENT_WORD_RE = re.compile(r"[A-Z]+(?=[A-Z][a-z]|[^A-Za-z]|$)|[A-Z]?[a-z]+|[0-9]+")
+_CREDENTIAL_CONTEXT_WORDS = frozenset(
+    {
+        "api",
+        "auth",
+        "access",
+        "refresh",
+        "bearer",
+        "session",
+        "csrf",
+        "xsrf",
+        "jwt",
+        "oauth",
+        "oidc",
+        "bot",
+        "pat",
+        "github",
+        "gitlab",
+        "slack",
+        "discord",
+        "npm",
+        "pypi",
+        "secret",
+        "key",
+        "credential",
+        "private",
+        "service",
+        "client",
+        "user",
+        "admin",
+    }
+)
+_BENIGN_TOKEN_CONTEXT = frozenset(
+    {
+        "budget",
+        "count",
+        "counts",
+        "limit",
+        "limits",
+        "length",
+        "max",
+        "min",
+        "mode",
+        "name",
+        "format",
+        "type",
+        "range",
+        "opt",
+        "estimator",
+        "estimate",
+        "size",
+        "color",
+        "font",
+        "spacing",
+        "radius",
+        "theme",
+        "design",
+        "style",
+    }
+)
+
+
+def _is_secret_identifier(raw_name: str, *, include_entropy_hints: bool = False) -> bool:
+    """Return True when ``raw_name`` looks like a credential identifier rather than tokenizer metadata."""
+
+    if _NON_TOKEN_SECRET_HINT.search(raw_name):
+        return True
+    if include_entropy_hints and _ENTROPY_EXTRA_HINT.search(raw_name):
+        return True
+    words = [w.lower() for w in _IDENT_WORD_RE.findall(raw_name)]
+    if "token" not in words:
+        return False
+    word_set = set(words)
+    if word_set & _BENIGN_TOKEN_CONTEXT and not (word_set & _CREDENTIAL_CONTEXT_WORDS):
+        return False
+    return True
 _IDENT = r"[A-Za-z_][A-Za-z0-9_]*"
 
 _TYPED_ASSIGN_RE = re.compile(
@@ -194,9 +273,10 @@ def _secret_in_line(text: str) -> str | None:
         match = pattern.search(text)
         if match is None:
             continue
-        name = match.group("name").lower()
-        if not _SECRET_NAME_HINT.search(name):
+        raw_name = match.group("name")
+        if not _is_secret_identifier(raw_name):
             continue
+        name = raw_name.lower()
         value = match.group("value")
         if _looks_like_placeholder(value):
             continue
@@ -264,6 +344,9 @@ def _entropy_hit(text: str) -> str | None:
     match = _ENTROPY_ASSIGN_RE.search(text)
     if match is None:
         return None
+    raw_name = match.group("name")
+    if not _is_secret_identifier(raw_name, include_entropy_hints=True):
+        return None
     value = match.group("value")
     if _looks_like_placeholder(value):
         return None
@@ -272,7 +355,7 @@ def _entropy_hit(text: str) -> str | None:
         return None
     if value.startswith(("/", "http")) or "//" in value:
         return None
-    name = match.group("name").lower()
+    name = raw_name.lower()
     return f"high-entropy literal assigned to '{name}' (entropy {entropy:.1f}, value hidden)"
 
 

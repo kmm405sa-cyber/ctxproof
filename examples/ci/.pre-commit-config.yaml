@@ -1,9 +1,9 @@
-# Pre-commit configuration for CTXPROOF v2.3.0.
+# Pre-commit configuration for CTXPROOF v2.3.1.
 # Run `pre-commit install` after copying this file to `.pre-commit-config.yaml`.
 
 repos:
   - repo: https://github.com/kmm405sa-cyber/ctxproof
-    rev: v2.3.0
+    rev: v2.3.1
     hooks:
       - id: ctxproof
         # Default hook args in .pre-commit-hooks.yaml: --staged --fail-on warning --color never

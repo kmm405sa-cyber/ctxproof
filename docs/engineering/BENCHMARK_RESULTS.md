@@ -1,4 +1,6 @@
-# CTXPROOF v2.3.0 Local Benchmark Results
+> **Update (`v2.3.1`):** For independent benchmarks measured across five real, pinned third-party open-source repositories (`pallets/click`, `psf/requests`, `go-chi/chi`, `sindresorhus/ky`, and `BurntSushi/ripgrep`) with exact UTF-8 byte metrics and `tiktoken` (`o200k_base` / `cl100k_base`) cross-validation, see [INDEPENDENT_BENCHMARKS.md](INDEPENDENT_BENCHMARKS.md) and [`benchmark-independent-v2.3.1.json`](benchmark-independent-v2.3.1.json).
+
+# CTXPROOF v2.3.0 Local Synthetic Benchmark Results
 
 **Run date (UTC):** `2027-01-02T07:28:14Z`  
 **Version:** `ctxproof 2.3.0` (branch `release/v2.3.0`)  

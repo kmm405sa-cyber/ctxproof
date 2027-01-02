@@ -29,7 +29,7 @@ write or command-execution tools.
 
 1. Client sends `initialize` with protocol version and client info. The server
    replies with protocol version, `capabilities: {"tools": {"listChanged": false}}`,
-   `serverInfo: {"name": "ctxproof", "version": "2.3.0"}` and instructions.
+   `serverInfo: {"name": "ctxproof", "version": "2.3.1"}` and instructions.
 2. Client sends `notifications/initialized` (no response).
 3. Client calls `tools/list` and `tools/call`. Before `initialize`, only `initialize`
    and `ping` are accepted; other requests return error `-32002`.
@@ -46,7 +46,7 @@ Example:
 Response to `initialize`:
 
 ```json
-{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"ctxproof","version":"2.3.0"},"instructions":"ctxproof is an offline, read-only verification layer..."}}
+{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"ctxproof","version":"2.3.1"},"instructions":"ctxproof is an offline, read-only verification layer..."}}
 ```
 
 ## Tools
@@ -69,7 +69,7 @@ base ref) return a normal result with `isError: true` and a sanitized message.
 | `ctxproof_sandbox_status` | none | OS sandbox backend availability and default ExecutionPolicy JSON |
 | `ctxproof_policy_status` | `policy` (optional external TOML path) | Active policy summary and repository config ceiling compliance |
 | `ctxproof_symbol_map` | `symbol`, `path`, `limit`, `max_tokens`, `format` (`json`, `markdown`, `text`) | Cached multi-language symbol map, signatures, imports, and reverse dependents |
-| `ctxproof_optimize_context` | `base`, `staged`, `budget` (`64`–`500000`), `include_bodies`, `format` | Token-budgeted packed context with savings stats and omitted list |
+| `ctxproof_optimize_context` | `base`, `staged`, `budget` (`64`–`500000`), `include_bodies`, `tokenizer` (`auto`, `chars-per-4`, `code-aware`, `o200k_base`, `cl100k_base`, `p50k_base`), `format` | Token-budgeted packed context with exact UTF-8 byte savings, heuristic or optional `tiktoken` counts, `estimator_note`, and omitted list |
 | `ctxproof_context_rot` | `repo` (bool), `base`, `staged`, `format` | Stale file paths, symbol/signature mismatches, script/version drift, contradictions |
 | `ctxproof_validate_instructions` | `max_tokens_warning` (int), `format` | Audit repo agent instructions for secrets, bypasses, stale paths, and conflicts |
 | `ctxproof_verify_nl_claims` | `text` (required bounded string), `base`, `staged`, `format` (`json`, `markdown`, `text`, `toml`) | Extract and passively verify claims from prose summaries |

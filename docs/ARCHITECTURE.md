@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes the `ctxproof` v2.3.0 architecture on `release/v2.3.0`. It documents implemented modules, bounded pipelines, opt-in write guards, and honest capability reporting across the codebase.
+This document describes the `ctxproof` v2.3.1 architecture on `main` (`v2.3.1`). It documents implemented modules, bounded pipelines, opt-in write guards, and honest capability reporting across the codebase.
 
 ![ctxproof architecture: git diff inputs, bounded context and rules pipeline, trusted policies, agent claims, signed evidence manifests, risk assessment, and report outputs](../assets/architecture.png)
 
@@ -15,9 +15,9 @@ This document describes the `ctxproof` v2.3.0 architecture on `release/v2.3.0`. 
 
 ## Package map
 
-| Module | Responsibility & v2.3.0 Status |
+| Module | Responsibility & v2.3.1 Status |
 |---|---|
-| `ctxproof/__init__.py` | Package version metadata (`2.3.0`) |
+| `ctxproof/__init__.py` | Package version metadata (`2.3.1`) |
 | [ctxproof/cli.py](../ctxproof/cli.py) | Argument parser, command dispatch (`check`, `map`, `context`, `rot`, `instructions`, `docs`, `format`, `hook`, `policy`, `agent`, `evidence`, `mcp`, `completions`), exit codes `0`/`1`/`2` |
 | [ctxproof/config.py](../ctxproof/config.py) | Strict schema 1/2 TOML config, profiles, suppressions, digest, and environment precedence |
 | [ctxproof/profiles.py](../ctxproof/profiles.py) | Named rule subsets (`default`, `strict`, `security`, `lightweight`) and threshold resolution |
@@ -38,7 +38,7 @@ This document describes the `ctxproof` v2.3.0 architecture on `release/v2.3.0`. 
 | [ctxproof/astpy.py](../ctxproof/astpy.py) | Python `ast` engine: security hits with alias resolution, signatures, API compatibility, imports, mutable defaults, intraprocedural taint (`python_dataflow_hits`), silent exception handlers, unreachable statements, weak test assertions |
 | [ctxproof/treesitter_engine.py](../ctxproof/treesitter_engine.py) | Optional multi-language Tree-sitter CST discovery & bounded traversal adapters (`ctxproof[parsers]`) across 14 language packages with deterministic fallback |
 | [ctxproof/symbol_map.py](../ctxproof/symbol_map.py) | Cached multi-language Repository Symbol Map (`ctxproof map`), qualified names, signatures, imports, reverse dependents, and token-bounded queries |
-| [ctxproof/token_opt.py](../ctxproof/token_opt.py) | Deterministic Token Optimization Engine (`ctxproof context` / `pack`) ranking findings, hunks, symbols, impact, docs, and contract status under budget |
+| [ctxproof/token_opt.py](../ctxproof/token_opt.py) | Deterministic Token Optimization Engine (`ctxproof context` / `pack`) ranking findings, hunks, symbols, impact, docs, and contract status under budget with exact UTF-8 byte tracking, `chars-per-4` / `code-aware` heuristics, and optional `ctxproof[tokens]` (`tiktoken` BPE) counting |
 | [ctxproof/context_rot.py](../ctxproof/context_rot.py) | Context rot engine (`ctxproof rot` & `ROT001`–`ROT004`) flagging stale paths, removed symbols, arity mismatches, script/version drift, and contradictory directives |
 | [ctxproof/instructions.py](../ctxproof/instructions.py) | Agent Instructions Validator (`ctxproof instructions`) scanning `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.cursorrules`, and `.claude/settings*.json` (`INS001`–`INS006`) |
 | [ctxproof/hooks.py](../ctxproof/hooks.py) | Loop-safe passive Claude Code `Stop` hook evaluator and snippet installer (`ctxproof hook claude-stop` / `install-claude`) |
@@ -72,7 +72,7 @@ This document describes the `ctxproof` v2.3.0 architecture on `release/v2.3.0`. 
                      +-------------------------------+-------------------------------+
                      |                               |                               |
                      v                               v                               v
-           25 isolated rules               lang_parsers + astpy              bounded import
+           29 isolated rules               lang_parsers + astpy              bounded import
         (AST + lexer + patterns)           & coverage budget                 graph / impact
                      |                               |                               |
                      +---------------+---------------+-------------------------------+

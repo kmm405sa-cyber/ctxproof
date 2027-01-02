@@ -57,12 +57,14 @@ dependencies = []
 [project.optional-dependencies]
 signing = ["cryptography>=42.0"]
 parsers = ["tree-sitter>=0.22"]
-all = ["cryptography>=42.0", "tree-sitter>=0.22"]
+tokens = ["tiktoken>=0.7"]
+all = ["cryptography>=42.0", "tree-sitter>=0.22", "tiktoken>=0.7"]
 dev = [
     "pytest>=8.0",
     "coverage>=7.0",
     "jsonschema>=4.20",
     "hypothesis>=6.100",
+    "tiktoken>=0.7",
     "build>=1.2",
     "twine>=5.0",
 ]

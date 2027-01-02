@@ -5,7 +5,7 @@ commit, with doc/visual polish pushed on `main`).
 
 ## Decision
 
-**Tagged `v2.1.0`, published on GitHub Releases, and verified locally on Windows CPython 3.11–3.13; PyPI publication pending owner 2FA / upload.**
+**Tagged `v2.1.0`, published on [PyPI (`ctxproof 2.1.0`)](https://pypi.org/project/ctxproof/) and [GitHub Releases](https://github.com/kmm405sa-cyber/ctxproof/releases/tag/v2.1.0), and verified locally on Windows CPython 3.11–3.13.**
 
 ## Acceptance & release checklist
 
@@ -22,4 +22,4 @@ commit, with doc/visual polish pushed on `main`).
 | GitHub tag & Release publication | PUBLISHED | Annotated tag `v2.1.0` (`2b1ea6e`) and [GitHub Release v2.1.0](https://github.com/kmm405sa-cyber/ctxproof/releases/tag/v2.1.0) published with all 4 release assets |
 | Documentation & link verification | PASS | `check_links.py`: 29 Markdown files, 0 broken relative links |
 | Linux containers / macOS / Hosted CI | NOT TESTED | Docker Desktop daemon not running; no macOS runner locally; hosted CI jobs did not start remotely |
-| PyPI publication | PENDING USER 2FA / UPLOAD | Repository `pypi` environment created; PyPI requires 2FA recovery codes + TOTP/key setup before upload or Trusted Publisher registration |
+| PyPI publication | PUBLISHED | Live at [`https://pypi.org/project/ctxproof/`](https://pypi.org/project/ctxproof/) (`ctxproof 2.1.0`, verified `pip install ctxproof==2.1.0` cleanly); Trusted Publisher also configured for `release.yml` (`pypi` environment) |

@@ -3,7 +3,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/kmm405sa-cyber/ctxproof/releases"><img src="https://img.shields.io/badge/version-v2.1.0-2DD4BF?style=flat-square&amp;labelColor=0B1220" alt="Version v2.1.0" /></a>
+  <a href="https://pypi.org/project/ctxproof/"><img src="https://img.shields.io/badge/pypi-v2.1.0-10B981?style=flat-square&amp;labelColor=0B1220&amp;logo=pypi&amp;logoColor=white" alt="PyPI v2.1.0" /></a>
+  <a href="https://github.com/kmm405sa-cyber/ctxproof/releases"><img src="https://img.shields.io/badge/release-v2.1.0-2DD4BF?style=flat-square&amp;labelColor=0B1220" alt="Version v2.1.0" /></a>
   <a href="https://github.com/kmm405sa-cyber/ctxproof/blob/main/pyproject.toml"><img src="https://img.shields.io/badge/python-3.11%2B-38BDF8?style=flat-square&amp;labelColor=0B1220&amp;logo=python&amp;logoColor=white" alt="Python 3.11+" /></a>
   <img src="https://img.shields.io/badge/core%20dependencies-0-34D399?style=flat-square&amp;labelColor=0B1220" alt="Zero mandatory runtime dependencies" />
   <a href="#security-and-privacy"><img src="https://img.shields.io/badge/network-offline-2DD4BF?style=flat-square&amp;labelColor=0B1220" alt="Offline by design" /></a>
@@ -42,20 +43,20 @@ The background evidence on why verification matters is in [docs/REPORT.md](docs/
 **Requirements:** Python 3.11 or newer and Git.
 
 ```bash
-# Run from source without installing
+# Install from PyPI (zero mandatory runtime dependencies)
+python -m pip install ctxproof
+
+# Optional: include Ed25519 signing/verification support (PyCA cryptography)
+python -m pip install 'ctxproof[signing]'
+
+# Or run from a local source checkout without installing
 git clone https://github.com/kmm405sa-cyber/ctxproof.git
 cd ctxproof
 python -m ctxproof check --color never
-
-# Or install from source / wheel (zero mandatory deps)
-python -m pip install .
-
-# Optional: install Ed25519 signing/verification support (PyCA cryptography)
-python -m pip install '.[signing]'
 ctxproof --version
 ```
 
-Distribution artifacts for `v2.1.0` are prepared as standard Python wheels (`ctxproof-2.1.0-py3-none-any.whl`), source archives (`ctxproof-2.1.0.tar.gz`), CycloneDX 1.5 SBOM metadata (`scripts/generate_sbom.py`), and `SHA256SUMS`; see [docs/engineering/RELEASE_READINESS.md](docs/engineering/RELEASE_READINESS.md) for current release and PyPI status.
+`ctxproof 2.1.0` is published on [PyPI](https://pypi.org/project/ctxproof/) and [GitHub Releases](https://github.com/kmm405sa-cyber/ctxproof/releases/tag/v2.1.0) with standard wheels (`ctxproof-2.1.0-py3-none-any.whl`), source archives (`ctxproof-2.1.0.tar.gz`), CycloneDX 1.5 SBOM metadata (`scripts/generate_sbom.py`), and `SHA256SUMS`; see [docs/engineering/RELEASE_READINESS.md](docs/engineering/RELEASE_READINESS.md) for verification details.
 
 Run it inside any git repository:
 

@@ -11,7 +11,7 @@
 | License | MIT |
 | Runtime | Python 3.11+ and Git; zero mandatory runtime dependencies (`optional [signing]` via `cryptography>=42.0`) |
 | Validation | 353 tests on Windows across CPython 3.11.1, 3.12.16 `-I`, and 3.13.18 `-I`; 91.74% statement / 84.84% branch coverage; Hypothesis fuzzing (2,100 inputs); AST mutation testing (48 mutants); wheel/sdist build & smoke |
-| Release | Branch `main` & annotated tag `v2.1.0` (`2b1ea6e`) pushed; [GitHub Release v2.1.0](https://github.com/kmm405sa-cyber/ctxproof/releases/tag/v2.1.0) published with wheel (`143,798 B`), sdist (`326,162 B`), CycloneDX SBOM (`1,906 B`), and `SHA256SUMS` (`279 B`); PyPI upload pending owner 2FA setup |
+| Release | Branch `main` & annotated tag `v2.1.0` (`2b1ea6e`) pushed; [PyPI (`ctxproof 2.1.0`)](https://pypi.org/project/ctxproof/) and [GitHub Release v2.1.0](https://github.com/kmm405sa-cyber/ctxproof/releases/tag/v2.1.0) published with wheel (`143,798 B`), sdist (`326,162 B`), CycloneDX SBOM (`1,906 B`), and `SHA256SUMS` (`279 B`) |
 | Hosted CI | Workflows pinned and commands verified locally; remote GitHub Actions & macOS runners did not execute (see [RELEASE_READINESS.md](engineering/RELEASE_READINESS.md)) |
 
 ---
@@ -578,7 +578,7 @@ were meta-validated and verified against live 2.1.0 CLI JSON outputs with `jsons
 
 - **Hosted CI & macOS / Linux containers:** workflow `.github/workflows/ci.yml` defines a 5-OS/Python matrix plus packaging job with commit-SHA pinned actions (`checkout` v4.2.2, `setup-python` v5.6.0). Remote runner execution, native Linux container testing (including `bwrap`/`firejail`), and macOS validation remain unverified locally.
 - **Third-party security audit:** security review and adversarial suites are internal engineering verification rather than an external commissioned audit.
-- **PyPI publication:** GitHub `pypi` environment is prepared; PyPI upload awaits owner 2FA setup / API token upload (see [RELEASE_READINESS.md](engineering/RELEASE_READINESS.md)).
+- **PyPI publication:** published cleanly as [`ctxproof 2.1.0`](https://pypi.org/project/ctxproof/) (verified via `pip install ctxproof==2.1.0` in an isolated virtualenv) alongside GitHub Trusted Publishing registration (`release.yml`, `pypi` environment).
 
 ---
 

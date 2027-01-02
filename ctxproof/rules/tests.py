@@ -5,6 +5,7 @@ from __future__ import annotations
 import posixpath
 import re
 
+from .. import astpy, lang_parsers
 from ..paths import is_dunder_module, is_test_path, suffix
 from . import make
 
@@ -255,4 +256,39 @@ def check_tst002(ctx) -> list:
                     file=change.path,
                 )
             )
+    return findings
+
+
+def check_tst004(ctx) -> list:
+    """Report tautological or vacuous assertions added to test files."""
+    findings = []
+    for change in ctx.changed_files:
+        if change.is_deleted or not is_test_path(change.path):
+            continue
+        if not (change.added or change.status == "added"):
+            continue
+        text = ctx.read_text(change.path)
+        if text is None:
+            continue
+        added_lines = {line.number for line in change.added}
+        ext = suffix(change.path)
+        if ext in _PY:
+            parsed = astpy.parse_source(text)
+            if parsed.tree is None:
+                continue
+            for item in astpy.weak_test_assertions(parsed.tree):
+                line_no = int(item["line"])
+                if change.status != "added" and line_no not in added_lines:
+                    continue
+                findings.append(
+                    make("TST004", str(item["detail"]), file=change.path, line=line_no)
+                )
+            continue
+
+        if lang_parsers.detect_language(change.path) != "unknown":
+            syn = lang_parsers.analyze_syntax(change.path, text)
+            for weak in syn.weak_assertions:
+                if change.status != "added" and weak.line not in added_lines:
+                    continue
+                findings.append(make("TST004", weak.detail, file=change.path, line=weak.line))
     return findings

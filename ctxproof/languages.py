@@ -53,6 +53,8 @@ LANGUAGES: tuple[LanguageSupport, ...] = (
     LanguageSupport("Shell", (".sh", ".bash", ".zsh"), LEVEL_TEXT_PATTERN, _LINE),
     LanguageSupport("PowerShell", (".ps1", ".psm1"), LEVEL_TEXT_PATTERN, _LINE),
     LanguageSupport("Lua", (".lua",), LEVEL_TEXT_PATTERN, _LINE),
+    LanguageSupport("Luau", (".luau",), LEVEL_TEXT_PATTERN, _LINE),
+    LanguageSupport("SQL", (".sql",), LEVEL_TEXT_PATTERN, _LINE),
     LanguageSupport("Dart", (".dart",), LEVEL_TEXT_PATTERN, _LINE),
     LanguageSupport("Vue", (".vue",), LEVEL_TEXT_PATTERN, _LINE),
     LanguageSupport("Svelte", (".svelte",), LEVEL_TEXT_PATTERN, _LINE),

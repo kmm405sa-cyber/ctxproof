@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from .. import astpy
+from .. import astpy, lang_parsers
 from ..paths import is_code_path, is_doc_path, is_test_path, suffix
 from . import make
 
@@ -113,6 +113,18 @@ def _python_ast_hits_for_rule(ctx, change, target_rule: str) -> list[tuple[str, 
     ]
 
 
+def _comment_stripped_lines(ctx, change, *, mask_strings: bool = False) -> list[str] | None:
+    """Return comment-masked (and optionally string-masked) lines when readable."""
+    if lang_parsers.detect_language(change.path) == "unknown":
+        return None
+    full_text = ctx.read_text(change.path)
+    if full_text is None:
+        return None
+    if mask_strings:
+        return lang_parsers.strip_comments_and_strings(change.path, full_text).splitlines()
+    return lang_parsers.strip_comments(change.path, full_text).splitlines()
+
+
 def check_sec001(ctx) -> list:
     findings = []
     for change in ctx.changed_files:
@@ -124,9 +136,14 @@ def check_sec001(ctx) -> list:
                 for message, line_no in ast_hits:
                     findings.append(make("SEC001", message, file=change.path, line=line_no))
                 continue
+        stripped_lines = _comment_stripped_lines(ctx, change, mask_strings=True)
         for line in change.added:
-            text = line.text
-            if not text.strip() or _is_comment_line(text):
+            text = (
+                stripped_lines[line.number - 1]
+                if stripped_lines is not None and 1 <= line.number <= len(stripped_lines)
+                else line.text
+            )
+            if not text.strip() or (stripped_lines is None and _is_comment_line(text)):
                 continue
             for label, detail, pattern in _DANGEROUS_PATTERNS:
                 if not pattern.search(text):
@@ -153,9 +170,14 @@ def check_sec002(ctx) -> list:
                 for message, line_no in ast_hits:
                     findings.append(make("SEC002", message, file=change.path, line=line_no))
                 continue
+        stripped_lines = _comment_stripped_lines(ctx, change)
         for line in change.added:
-            text = line.text
-            if not text.strip() or _is_comment_line(text):
+            text = (
+                stripped_lines[line.number - 1]
+                if stripped_lines is not None and 1 <= line.number <= len(stripped_lines)
+                else line.text
+            )
+            if not text.strip() or (stripped_lines is None and _is_comment_line(text)):
                 continue
             for label, pattern in _TLS_PATTERNS:
                 if pattern.search(text):

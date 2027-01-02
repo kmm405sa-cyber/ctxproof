@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from . import astpy
+from . import astpy, lang_parsers
 from .languages import (
     LEVEL_AST,
     LEVEL_DOCUMENTATION,
@@ -46,6 +46,16 @@ def extract_symbols_for_path(path: str, text: str) -> AnalyzerOutcome:
             supported=True,
             symbols={name: line for name, line in astpy.defined_symbols(parsed.tree).items()},
         )
+    parser_lang = lang_parsers.detect_language(path)
+    if parser_lang not in {"unknown", "python"}:
+        syn = lang_parsers.analyze_syntax(path, text)
+        return AnalyzerOutcome(
+            language=lang,
+            capability_level="syntax-aware",
+            supported=syn.supported,
+            symbols={sym.name: sym.line for sym in syn.symbols},
+            note=f"lexical tokenizer + syntax-aware extractor (not a full compiler or typechecker); {syn.note}",
+        )
     if supports_symbol_extraction(path):
         names = defined_symbols_in_text(path, text)
         return AnalyzerOutcome(
@@ -63,3 +73,16 @@ def extract_symbols_for_path(path: str, text: str) -> AnalyzerOutcome:
         symbols={},
         note="no symbol extractor available for this file type",
     )
+
+
+def analyze_file_semantics(path: str, text: str) -> dict[str, object]:
+    """Return full AST or syntax-aware analysis details with documented limitations."""
+    return lang_parsers.analyze_syntax(path, text).to_dict()
+
+
+def analyzer_capabilities() -> dict[str, object]:
+    """Return detailed capability and optional-parser status across supported languages."""
+    return {
+        "tree_sitter_available": lang_parsers.tree_sitter_available(),
+        "parsers": lang_parsers.parser_capability_matrix(),
+    }

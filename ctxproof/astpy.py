@@ -451,3 +451,294 @@ def summarize_ast_structures(tree: ast.Module) -> dict[str, object]:
         "bare_except_handlers": bare_except,
         "imports": len(import_references(tree)),
     }
+
+
+def _expr_names(node: ast.AST) -> set[str]:
+    """Return simple variable names read inside an AST expression."""
+    names: set[str] = set()
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Load):
+            names.add(sub.id)
+    return names
+
+
+def _is_taint_source(node: ast.AST, func_params: set[str]) -> str | None:
+    """Identify intraprocedural untrusted input sources (heuristic)."""
+    if isinstance(node, ast.Name) and node.id in func_params:
+        return f"parameter:{node.id}"
+    if isinstance(node, ast.Call):
+        dotted = _dotted_name(node.func)
+        if dotted in {"input", "os.getenv", "os.environ.get", "request.args.get", "request.form.get"}:
+            return dotted
+    if isinstance(node, ast.Subscript):
+        dotted = _dotted_name(node.value)
+        if dotted in {"sys.argv", "os.environ", "request.args", "request.form", "request.json"}:
+            return dotted
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Call):
+            d = _dotted_name(sub.func)
+            if d in {"input", "os.getenv", "os.environ.get"}:
+                return d
+        elif isinstance(sub, ast.Subscript):
+            d = _dotted_name(sub.value)
+            if d in {"sys.argv", "os.environ"}:
+                return d
+    return None
+
+
+def python_dataflow_hits(tree: ast.Module) -> list[dict[str, object]]:
+    """Run intraprocedural taint tracking per function/module (heuristic signal).
+
+    Detects unvalidated parameter or external input variables flowing via
+    assignments or string interpolation/concatenation into dangerous sinks such as
+    ``eval``, ``exec``, ``os.system``, ``subprocess(..., shell=True)``, or SQL
+    ``.execute(...)``. Does not track interprocedural or aliased object fields.
+    """
+    hits: list[dict[str, object]] = []
+    seen: set[tuple[int, str, str]] = set()
+
+    def scan_stmts(stmts: list[ast.stmt], fn_name: str, initial_tainted: dict[str, str]) -> None:
+        tainted = dict(initial_tainted)
+
+        def check_call_expr(call: ast.Call, line: int) -> None:
+            dotted = _dotted_name(call.func) or ""
+            is_danger_sink = dotted in {"eval", "exec", "os.system", "os.popen"} or (
+                dotted in {"subprocess.run", "subprocess.Popen", "subprocess.call", "subprocess.check_call", "subprocess.check_output"}
+                and _is_const_bool(_kwarg(call, "shell"), True)
+            )
+            is_sql_sink = dotted.endswith(".execute") and bool(call.args) and isinstance(
+                call.args[0], (ast.JoinedStr, ast.BinOp)
+            )
+            if is_danger_sink and call.args:
+                arg0 = call.args[0]
+                for var in sorted(_expr_names(arg0)):
+                    if var in tainted:
+                        key = (line, dotted, var)
+                        if key not in seen:
+                            seen.add(key)
+                            hits.append(
+                                {
+                                    "kind": "intraprocedural_taint",
+                                    "function": fn_name,
+                                    "source": tainted[var],
+                                    "variable": var,
+                                    "sink": dotted,
+                                    "line": line,
+                                }
+                            )
+            elif is_sql_sink:
+                arg0 = call.args[0]
+                for var in sorted(_expr_names(arg0)):
+                    if var in tainted:
+                        key = (line, dotted, var)
+                        if key not in seen:
+                            seen.add(key)
+                            hits.append(
+                                {
+                                    "kind": "sql_string_interpolation",
+                                    "function": fn_name,
+                                    "source": tainted[var],
+                                    "variable": var,
+                                    "sink": dotted,
+                                    "line": line,
+                                }
+                            )
+
+        def walk_block(block: list[ast.stmt]) -> None:
+            for stmt in block:
+                line = getattr(stmt, "lineno", 1)
+                if isinstance(stmt, ast.Assign) and stmt.value is not None:
+                    src = _is_taint_source(stmt.value, set())
+                    if not src:
+                        for dep in sorted(_expr_names(stmt.value)):
+                            if dep in tainted:
+                                src = tainted[dep]
+                                break
+                    if src:
+                        for tgt in stmt.targets:
+                            if isinstance(tgt, ast.Name):
+                                tainted[tgt.id] = src
+                    else:
+                        # Clean re-assignment clears simple taint on overwritten var
+                        for tgt in stmt.targets:
+                            if isinstance(tgt, ast.Name) and isinstance(stmt.value, ast.Constant):
+                                tainted.pop(tgt.id, None)
+                elif isinstance(stmt, ast.AnnAssign) and stmt.value is not None and isinstance(stmt.target, ast.Name):
+                    src = _is_taint_source(stmt.value, set())
+                    if not src:
+                        for dep in sorted(_expr_names(stmt.value)):
+                            if dep in tainted:
+                                src = tainted[dep]
+                                break
+                    if src:
+                        tainted[stmt.target.id] = src
+                for sub in ast.walk(stmt):
+                    if isinstance(sub, ast.Call):
+                        check_call_expr(sub, getattr(sub, "lineno", line))
+                for child_list in (
+                    getattr(stmt, "body", None),
+                    getattr(stmt, "orelse", None),
+                    getattr(stmt, "finalbody", None),
+                ):
+                    if isinstance(child_list, list) and not isinstance(
+                        stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+                    ):
+                        walk_block(child_list)
+                if isinstance(stmt, ast.Try):
+                    for handler in stmt.handlers:
+                        walk_block(handler.body)
+
+        walk_block(stmts)
+
+    for fn in _function_nodes(tree):
+        params = {arg.arg for arg in fn.args.posonlyargs + fn.args.args + fn.args.kwonlyargs}
+        if fn.args.vararg:
+            params.add(fn.args.vararg.arg)
+        if fn.args.kwarg:
+            params.add(fn.args.kwarg.arg)
+        params.discard("self")
+        params.discard("cls")
+        init = {p: f"parameter:{p}" for p in params}
+        scan_stmts(fn.body, fn.name, init)
+
+    scan_stmts(tree.body, "<module>", {})
+    hits.sort(key=lambda h: (int(h["line"]), str(h["sink"]), str(h["variable"])))
+    return hits
+
+
+def _is_noop_stmt(stmt: ast.stmt) -> bool:
+    if isinstance(stmt, ast.Pass):
+        return True
+    if isinstance(stmt, ast.Expr):
+        val = stmt.value
+        if isinstance(val, ast.Constant) and (val.value is ... or val.value is None or isinstance(val.value, str)):
+            return True
+    return False
+
+
+def silent_exception_handlers(tree: ast.Module) -> list[dict[str, object]]:
+    """Return bare ``except:`` or ``except Exception:`` handlers whose body only passes."""
+    findings: list[dict[str, object]] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ExceptHandler):
+            continue
+        if not all(_is_noop_stmt(stmt) for stmt in node.body):
+            continue
+        kind: str | None = None
+        if node.type is None:
+            kind = "bare_silent_except"
+        elif isinstance(node.type, ast.Name) and node.type.id in {"Exception", "BaseException"}:
+            kind = "broad_silent_except"
+        if kind is not None:
+            findings.append(
+                {
+                    "kind": kind,
+                    "line": node.lineno,
+                    "end_line": getattr(node, "end_lineno", node.lineno),
+                    "detail": (
+                        "bare 'except:' silently discards all exceptions"
+                        if kind == "bare_silent_except"
+                        else f"broad 'except {node.type.id}:' silently discards errors without handling"
+                    ),
+                }
+            )
+    findings.sort(key=lambda item: int(item["line"]))
+    return findings
+
+
+def unreachable_statements(tree: ast.Module) -> list[dict[str, object]]:
+    """Return statements placed directly after return/raise/break/continue in the same block."""
+    terminators = (ast.Return, ast.Raise, ast.Break, ast.Continue)
+    findings: list[dict[str, object]] = []
+    seen_lines: set[int] = set()
+
+    def inspect_block(stmts: list[ast.stmt]) -> None:
+        terminated_line: int | None = None
+        term_kind = ""
+        for stmt in stmts:
+            if terminated_line is not None:
+                if stmt.lineno not in seen_lines:
+                    seen_lines.add(stmt.lineno)
+                    findings.append(
+                        {
+                            "line": stmt.lineno,
+                            "after_line": terminated_line,
+                            "terminator": term_kind,
+                            "detail": f"unreachable statement after '{term_kind}' on line {terminated_line}",
+                        }
+                    )
+                continue
+            if isinstance(stmt, terminators):
+                terminated_line = stmt.lineno
+                term_kind = type(stmt).__name__.lower()
+
+    for node in ast.walk(tree):
+        for attr in ("body", "orelse", "finalbody"):
+            seq = getattr(node, attr, None)
+            if isinstance(seq, list) and seq and isinstance(seq[0], ast.stmt):
+                inspect_block(seq)
+        if isinstance(node, ast.Try):
+            for handler in node.handlers:
+                if handler.body:
+                    inspect_block(handler.body)
+    findings.sort(key=lambda item: int(item["line"]))
+    return findings
+
+
+def weak_test_assertions(tree: ast.Module) -> list[dict[str, object]]:
+    """Detect tautological assertions or vacuous ``pass``-only test functions in Python AST."""
+    findings: list[dict[str, object]] = []
+    seen_lines: set[int] = set()
+
+    def record(line: int, kind: str, detail: str) -> None:
+        if line not in seen_lines:
+            seen_lines.add(line)
+            findings.append({"line": line, "kind": kind, "detail": detail})
+
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_"):
+            if node.body and all(_is_noop_stmt(stmt) for stmt in node.body):
+                record(node.lineno, "empty_test", f"test function '{node.name}' has no assertions or behavior")
+        elif isinstance(node, ast.Assert):
+            test = node.test
+            if isinstance(test, ast.Constant) and bool(test.value):
+                record(node.lineno, "constant_assert", f"assert {test.value!r} is always true")
+            elif isinstance(test, ast.Compare) and len(test.ops) == 1 and len(test.comparators) == 1:
+                op = test.ops[0]
+                left, right = test.left, test.comparators[0]
+                if isinstance(op, (ast.Eq, ast.Is)) and ast.dump(left) == ast.dump(right):
+                    record(node.lineno, "self_comparison", "assertion compares identical expressions")
+        elif isinstance(node, ast.Call):
+            dotted = _dotted_name(node.func) or ""
+            if dotted.endswith(".assertTrue") and len(node.args) == 1:
+                a0 = node.args[0]
+                if isinstance(a0, ast.Constant) and bool(a0.value):
+                    record(node.lineno, "constant_assert", f"assertTrue({a0.value!r}) is always true")
+            elif dotted.endswith(".assertFalse") and len(node.args) == 1:
+                a0 = node.args[0]
+                if isinstance(a0, ast.Constant) and a0.value is False:
+                    record(node.lineno, "constant_assert", "assertFalse(False) is always true")
+            elif dotted.endswith(".assertEqual") and len(node.args) >= 2:
+                if ast.dump(node.args[0]) == ast.dump(node.args[1]):
+                    record(node.lineno, "self_comparison", "assertEqual compares identical arguments")
+
+    findings.sort(key=lambda item: int(item["line"]))
+    return findings
+
+
+def diff_python_structures(old_tree: ast.Module | None, new_tree: ast.Module | None) -> dict[str, object]:
+    """Summarize added, removed, and signature-changed Python symbols cleanly."""
+    old_syms = defined_symbols(old_tree) if old_tree else {}
+    new_syms = defined_symbols(new_tree) if new_tree else {}
+    old_sigs = function_signatures(old_tree) if old_tree else {}
+    new_sigs = function_signatures(new_tree) if new_tree else {}
+    added = sorted(name for name in new_syms if name not in old_syms)
+    removed = sorted(name for name in old_syms if name not in new_syms)
+    signature_changed = sorted(
+        name for name in old_sigs if name in new_sigs and old_sigs[name].key() != new_sigs[name].key()
+    )
+    return {
+        "added_symbols": added,
+        "removed_symbols": removed,
+        "signature_changed": signature_changed,
+    }

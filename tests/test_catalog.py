@@ -17,7 +17,7 @@ from ctxproof.catalog import (
 
 class CatalogTests(unittest.TestCase):
     def test_every_rule_has_valid_metadata(self) -> None:
-        self.assertEqual(len(RULES), 22)
+        self.assertEqual(len(RULES), 25)
         for rule_id, rule in RULES.items():
             with self.subTest(rule=rule_id):
                 self.assertEqual(rule.id, rule_id)
@@ -32,10 +32,13 @@ class CatalogTests(unittest.TestCase):
         expected = {
             "AST001": ("error", "syntax"),
             "AST002": ("warning", "syntax"),
+            "AST003": ("warning", "syntax"),
+            "AST004": ("warning", "syntax"),
             "DEP002": ("warning", "dependencies"),
             "SEC001": ("error", "security"),
             "SEC002": ("error", "security"),
             "TST003": ("warning", "tests"),
+            "TST004": ("warning", "tests"),
         }
         for rule_id, (severity, category) in expected.items():
             with self.subTest(rule=rule_id):

@@ -169,6 +169,14 @@ _DEFS: tuple[RuleDef, ...] = (
         confidence="high",
     ),
     RuleDef(
+        "TST004",
+        "Tautological or vacuous test assertion",
+        "warning",
+        "Detects constant tautological assertions (e.g. assert True, assert x == x, expect(true).toBe(true)) or empty pass-only test functions.",
+        "Replace vacuous assertions with behavioral assertions checking real outputs or exceptions.",
+        confidence="high",
+    ),
+    RuleDef(
         "AST001",
         "Python syntax error",
         "error",
@@ -182,6 +190,22 @@ _DEFS: tuple[RuleDef, ...] = (
         "warning",
         "Detects Python function defaults that are mutable literals (list, dict, set, or comprehension).",
         "Use None as the default and create the mutable value inside the function body.",
+        confidence="high",
+    ),
+    RuleDef(
+        "AST003",
+        "Silent broad or bare exception handler",
+        "warning",
+        "Detects bare except: or except Exception: blocks with pass-only bodies and empty JS/TS/Java/C# catch blocks.",
+        "Catch specific exceptions and handle, log, or re-raise instead of silently swallowing errors.",
+        confidence="high",
+    ),
+    RuleDef(
+        "AST004",
+        "Unreachable statement after control-flow exit",
+        "warning",
+        "Detects statements placed directly after return, raise, break, or continue in the same Python block.",
+        "Remove dead code or fix control flow so every statement is intentionally reachable.",
         confidence="high",
     ),
     RuleDef(

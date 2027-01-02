@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from ..paths import suffix
+from .. import astpy, lang_parsers
+from ..paths import is_code_path, suffix
 from ..textsafe import clean_inline
 from . import make
 
 _PYTHON_SUFFIXES = frozenset({".py", ".pyi"})
+_SYNTAX_EXCEPT_LANGS = frozenset({"javascript", "typescript", "java", "csharp", "cpp", "php"})
 
 
 def check_ast001(ctx) -> list:
@@ -80,5 +82,66 @@ def check_ast002(ctx) -> list:
                     file=change.path,
                     line=int(def_line),
                 )
+            )
+    return findings
+
+
+def check_ast003(ctx) -> list:
+    """Report newly added silent bare/broad exception handlers or empty catch blocks."""
+    findings = []
+    for change in ctx.changed_files:
+        if change.is_deleted or not is_code_path(change.path):
+            continue
+        if not change.added and change.status != "added":
+            continue
+        text = ctx.read_text(change.path)
+        if text is None:
+            continue
+        added_lines = {line.number for line in change.added}
+        ext = suffix(change.path)
+        if ext in _PYTHON_SUFFIXES:
+            parsed = astpy.parse_source(text)
+            if parsed.tree is None:
+                continue
+            for item in astpy.silent_exception_handlers(parsed.tree):
+                line_no = int(item["line"])
+                if change.status != "added" and line_no not in added_lines:
+                    continue
+                findings.append(
+                    make("AST003", str(item["detail"]), file=change.path, line=line_no)
+                )
+            continue
+
+        lang = lang_parsers.detect_language(change.path)
+        if lang in _SYNTAX_EXCEPT_LANGS:
+            syn = lang_parsers.analyze_syntax(change.path, text)
+            for exc in syn.exception_handlers:
+                if change.status != "added" and exc.line not in added_lines:
+                    continue
+                findings.append(make("AST003", exc.detail, file=change.path, line=exc.line))
+    return findings
+
+
+def check_ast004(ctx) -> list:
+    """Report unreachable Python statements directly following return/raise/break/continue."""
+    findings = []
+    for change in ctx.changed_files:
+        if change.is_deleted or suffix(change.path) not in _PYTHON_SUFFIXES:
+            continue
+        if not change.added and change.status != "added":
+            continue
+        text = ctx.read_text(change.path)
+        if text is None:
+            continue
+        parsed = astpy.parse_source(text)
+        if parsed.tree is None:
+            continue
+        added_lines = {line.number for line in change.added}
+        for item in astpy.unreachable_statements(parsed.tree):
+            line_no = int(item["line"])
+            if change.status != "added" and line_no not in added_lines:
+                continue
+            findings.append(
+                make("AST004", str(item["detail"]), file=change.path, line=line_no)
             )
     return findings

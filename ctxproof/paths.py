@@ -41,15 +41,38 @@ CODE_EXTENSIONS: frozenset[str] = frozenset(
         ".bash",
         ".zsh",
         ".lua",
+        ".luau",
+        ".sql",
         ".dart",
         ".vue",
         ".svelte",
     }
 )
 TEST_DIR_NAMES: frozenset[str] = frozenset({"test", "tests", "__tests__", "spec", "specs"})
+_DEPENDENCY_MANIFEST_NAMES: frozenset[str] = frozenset(
+    {
+        "pyproject.toml",
+        "setup.py",
+        "setup.cfg",
+        "package.json",
+        "cargo.toml",
+        "go.mod",
+        "pipfile",
+        "gemfile",
+        "composer.json",
+    }
+)
+_MANIFEST_REQ_RE = re.compile(r"^requirements.*\.txt$", re.IGNORECASE)
 _TEST_NAME_RE = re.compile(
     r"(^test_|_test\.[a-z0-9]+$|\.test\.[a-z0-9]+$|\.spec\.[a-z0-9]+$|tests?\.cs$)"
 )
+
+
+def is_dependency_manifest(path: str) -> bool:
+    """Return True when ``path`` looks like a package manager manifest file."""
+
+    name = PurePosixPath(path.replace("\\", "/")).name.lower()
+    return name in _DEPENDENCY_MANIFEST_NAMES or bool(_MANIFEST_REQ_RE.match(name))
 _WINDOWS_RESERVED_DEVICES: frozenset[str] = frozenset(
     {
         "CON",

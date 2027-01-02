@@ -118,7 +118,7 @@ statements with all untrusted text escaped. `--format json` emits:
 ```json
 {
   "tool": "ctxproof",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "schema": 1,
   "result": {
     "contract": { "id": "orders-validation", "title": "...", "sha256": "..." },
@@ -159,8 +159,10 @@ ctxproof evidence verify
 ```
 
 For untrusted contracts (for example from an external contributor), run step 1
-only. Steps 2-3 execute arbitrary commands with your privileges and are not
-sandboxed. See [THREAT_MODEL.md](THREAT_MODEL.md#run-checks-safety-statement).
+only. Steps 2-3 execute with allowlisted environment variables, secret scrubbing,
+timeouts, and bounded redacted capture, and require OS isolation only when
+`--require-sandbox` is passed on Linux (`bwrap`/`firejail`). See
+[THREAT_MODEL.md](THREAT_MODEL.md).
 
 ## Limitations
 

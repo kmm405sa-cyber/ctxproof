@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/banner.png" alt="ctxproof 2.0.0 - The Independent Verification Layer for AI-Generated Code" width="100%" />
+  <img src="assets/banner.png" alt="ctxproof 2.1.0 - The Independent Verification Layer for AI-Generated Code" width="100%" />
 </p>
 
 <p align="center">
@@ -32,7 +32,7 @@ AI coding agents make changes quickly and describe them confidently. The descrip
 The background evidence on why verification matters is in [docs/REPORT.md](docs/REPORT.md#2-problem-analysis).
 
 <p align="center">
-  <img src="assets/architecture.png" alt="ctxproof 2.0.0 architecture: git diff inputs, context and rules pipeline, agent claims, evidence manifest, risk assessment, and report outputs" width="100%" />
+  <img src="assets/architecture.png" alt="ctxproof 2.1.0 architecture: git diff inputs, bounded context and 22 rules pipeline, trusted policies, agent claims, signed evidence manifests, risk assessment, and report outputs" width="100%" />
 </p>
 
 ---
@@ -68,7 +68,7 @@ ctxproof rules
 Example output from a modified Python module with a TODO marker, no matching test, and no documentation change:
 
 ```text
-ctxproof v2.0.0 · independent verification
+ctxproof v2.1.0 · independent verification
 
   Repository demo
   Diff       working tree vs HEAD
@@ -88,14 +88,14 @@ ctxproof v2.0.0 · independent verification
 
   ────────────────────────────────────────────────────────────────────
   Summary  0 errors · 2 warnings · 1 info
-  Risk      moderate 31/100 — moderate risk driven by hygiene (1 warning), tests (1 warning), documentation (1 info)
+  Risk     moderate 31/100 — moderate risk driven by hygiene (1 warning), tests (1 warning), documentation (1 info)
   Score    89/100 (B)   Result  PASS (fail-on: error)
 ```
 
 The default threshold is `error`, so this run exits `0`. `--profile strict` or `--fail-on warning` makes it exit `1` without changing the measured findings.
 
 <p align="center">
-  <img src="assets/demo.png" alt="ctxproof 2.0.0 terminal output with two errors, two warnings, score 60/100 (D) and FAIL result" width="82%" />
+  <img src="assets/demo.png" alt="ctxproof 2.1.0 terminal output with two errors, two warnings, score 60/100 (D) and FAIL result" width="82%" />
 </p>
 
 ---
@@ -360,11 +360,11 @@ Pin third-party actions to immutable commit SHAs in your own workflows. `ctxproo
 
 - **Offline by design.** Core modules, CLI, renderers and MCP server make no network calls. There is no telemetry, account or update check.
 - **Read-only by default.** `check` (without `-o`), `scan`, `graph`, `impact`, `doctor`, `rules`, `explain`, `agent verify`, `evidence verify` and `mcp` only read the repository. Writes are limited to explicit outputs: `init`, `baseline`, `check -o`, `agent template -o`, `evidence create` (default `.ctxproof/evidence.json` or `-o PATH`) and output files. `mcp` never writes.
-- **Opt-in execution only.** Commands declared in `test_passes` claims execute only with `--run-checks`, without a shell, with output discarded. They are unsandboxed and can read, modify or delete anything your user account can access, including network resources. Only run contracts you trust. `evidence create --run-checks` refuses to write a manifest if repository state changes during command execution.
-- **Secret-safe findings.** Matched credential values are never echoed in any format. `SP002` flags sensitive paths without reading their file content.
-- **Hardened inputs.** Text output strips ANSI escapes, control, format and bidi characters; Markdown/HTML/XML escape repository-controlled strings. Path helpers reject traversal and escaping symlinks; config, baseline, evidence and contract files are size-limited and parsed with standard-library parsers.
-- **Hardened Git usage.** Git runs with a sanitized environment, a 60-second timeout, bounded output capture, `--no-ext-diff`, `--no-textconv`, `--no-color` and validated revision arguments. It does not run repository hooks.
-- **Evidence is integrity, not identity.** Manifest digests detect changes to the manifest body, but anyone who can rewrite the manifest can recompute the digest. Signing and remote attestation are deferred.
+- **Opt-in execution only.** Commands declared in `test_passes` claims execute only with `--run-checks` (and `--policy` permitting execution), without a shell (`shell=False`), with allowlisted environment variables (secret variables stripped), process-tree termination on timeout, and bounded secret-redacted output capture. On hosts without Linux `bwrap`/`firejail`, execution remains `restricted-direct` (not OS-sandboxed); pass `--require-sandbox` to fail closed if OS isolation is required. Only run contracts you trust. `evidence create --run-checks` refuses to write a manifest if repository state changes during command execution.
+- **Secret-safe findings.** Matched credential values are never echoed in any format. `SP002` files are flagged by path without reading content.
+- **Hardened inputs.** Text output strips ANSI escapes, control, format and bidi characters; Markdown/HTML/XML escape repository-controlled strings. Path helpers reject traversal, UNC/DOS device paths, non-regular special files, case/NFC collisions, and escaping symlinks; config, baseline, policy, evidence and contract files are bounded and parsed safely (XXE-blocked XML and depth-limited JSON).
+- **Hardened Git usage.** Git runs with isolated global/system config (`GIT_CONFIG_GLOBAL=devnull`, `GIT_CONFIG_NOSYSTEM=1`), `core.fsmonitor=false`, a 60-second timeout, bounded output capture, `--no-ext-diff`, `--no-textconv`, `--no-color` and validated revision arguments. It does not run repository hooks or fetch remote submodules.
+- **Evidence integrity vs. authenticity.** SHA-256 digests alone detect edits to the manifest body, not signer identity; optional Ed25519 signing via `ctxproof[signing]` (`--sign-key`, `--trust-store`, `--require-signature`) authenticates manifests against trusted public keys with rotation and revocation support.
 
 Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). The detailed trust model is in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
 

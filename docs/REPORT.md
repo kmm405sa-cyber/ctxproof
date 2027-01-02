@@ -11,8 +11,8 @@
 | License | MIT |
 | Runtime | Python 3.11+ and Git; zero mandatory runtime dependencies (`optional [signing]` via `cryptography>=42.0`) |
 | Validation | 353 tests on Windows across CPython 3.11.1, 3.12.16 `-I`, and 3.13.18 `-I`; 91.74% statement / 84.84% branch coverage; Hypothesis fuzzing (2,100 inputs); AST mutation testing (48 mutants); wheel/sdist build & smoke |
-| Release | Release branch `release/v2.1.0` prepared locally (wheel, sdist, CycloneDX SBOM, `SHA256SUMS`); public tag/PyPI publish pending owner authorization |
-| Hosted CI | Workflows pinned and commands verified locally; remote GitHub Actions & macOS execution not verified locally (see [RELEASE_READINESS.md](engineering/RELEASE_READINESS.md)) |
+| Release | Branch `main` & annotated tag `v2.1.0` (`2b1ea6e`) pushed; [GitHub Release v2.1.0](https://github.com/kmm405sa-cyber/ctxproof/releases/tag/v2.1.0) published with wheel (`143,798 B`), sdist (`326,162 B`), CycloneDX SBOM (`1,906 B`), and `SHA256SUMS` (`279 B`); PyPI upload pending owner 2FA setup |
+| Hosted CI | Workflows pinned and commands verified locally; remote GitHub Actions & macOS runners did not execute (see [RELEASE_READINESS.md](engineering/RELEASE_READINESS.md)) |
 
 ---
 
@@ -44,15 +44,18 @@ describes it, the tests that should cover it, the secrets that must not ship wit
 it, the repository conventions it is expected to respect, and - for AI-agent work -
 whether the claims made about the change are actually true.
 
-`ctxproof` 2.0 is an offline, deterministic verification CLI that turns a git diff,
-repository state and an optional agent task contract into checkable evidence. It is
-built around the same five properties as 1.0 plus an explicit evidence model:
+`ctxproof` 2.1.0 extends the 2.0 foundation as an offline, deterministic verification
+CLI and read-only MCP server that turns a git diff, repository state, external
+operator policy, and an optional agent task contract into checkable, optionally
+signed evidence:
 
 - **Offline and local-first.** No network access, no telemetry, no account, no API
   key. Read-only by default; repository code and contract commands never execute
-  unless the operator passes `--run-checks` for a trusted contract.
-- **Zero runtime dependencies.** The Python 3.11+ standard library plus a local
-  `git` executable.
+  unless the operator passes `--run-checks` for a trusted contract and active
+  `--policy` permits execution.
+- **Zero mandatory runtime dependencies.** Core verification uses only the Python
+  3.11+ standard library and a local `git` executable (`cryptography>=42.0` is an
+  isolated optional `[signing]` extra for Ed25519 signing/verification).
 - **Context-aware.** Rules combine the diff with repository state: existing files,
   docs, defined symbols, test layout, import graph and code references.
 - **Deterministic and evidence-based.** The same repository state, configuration,
@@ -164,7 +167,7 @@ ls-files (untracked)                  |
         |                             |                             |
         v                             v                             v
   deterministic rules          language coverage            import graph
-  (21 rules, profile)          (analysis metadata)          (graph / impact)
+  (22 rules, profile)          (analysis metadata)          (graph / impact)
         |                             |                             |
         +-----------------------------+-----------------------------+
                                       v
@@ -207,21 +210,26 @@ ls-files (untracked)                  |
 
 `ctxproof/context.py` lists repository entries with
 `git ls-files -z --cached --others --exclude-standard`, builds a case-exact file
-index and reads file text on demand. Reads are capped at 2 MiB, reject binary
-content (NUL byte) and require the resolved target to remain inside the repository
-root; escaping symlinks are skipped. `run_rules` executes only rules enabled by the
-effective profile/ignore set and sorts findings deterministically (severity
-descending, rule ID, file, line, message). Rules are pure functions over `Context`
-and return immutable `Finding` values; catalog metadata supplies titles, severity,
-category, confidence, fix and deterministic fingerprints.
+index, checks path collisions (`path_collisions`), and reads regular files on demand.
+Reads are capped at 2 MiB (under centralized `budgets.py` caps), reject binary
+content (NUL byte) and special files (`S_ISREG` / `O_NOFOLLOW`), and require the
+resolved target to stay inside the repository root; escaping symlinks and
+DOS/UNC paths are rejected. `run_rules` executes enabled rules with per-rule error
+isolation (`rules_failed`) and sorts findings deterministically (severity descending,
+rule ID, file, line, message). Rules are pure functions over `Context` backed by an
+integrity-checked out-of-repo AST cache (`--no-cache` to bypass); catalog metadata
+supplies titles, severity, category, confidence, fix, and deterministic fingerprints.
 
-### 3.4 Configuration, profiles and suppressions
+### 3.4 Configuration, profiles, policy and suppressions
 
 Config is TOML at `.ctxproof.toml` (or `--config PATH`, or `CTXPROOF_CONFIG`).
-Schema `1` and `2` are accepted; unknown top-level keys (only `schema` and
-`ctxproof` are allowed), unknown `[ctxproof]` keys, unknown rule IDs, wrong types,
+Schema `1` and `2` are accepted; unknown keys, unknown rule IDs, wrong types,
 invalid profiles, invalid dates, escaping baseline paths and files over 1 MiB are
-rejected with exit code `2`.
+rejected with exit code `2`. External trusted operator policies (`--policy PATH`,
+refused if located inside the inspected repository and validated by `ctxproof policy check`)
+set mandatory rules, forbidden suppressions, execution permission (`allow_execution`),
+required evidence/test thresholds, and trusted signer rules that repository files
+cannot weaken.
 
 | Concept | Behavior |
 |---|---|
@@ -252,70 +260,52 @@ dependents (shortest reverse-import distance up to a depth limit), naming-conven
 related tests and docs mentioning changed paths or stems. Unparseable Python files
 are reported under `unparsed` rather than guessed.
 
-### 3.7 Agent verification
+### 3.7 Agent verification, structured test evidence & execution security
 
-`ctxproof/agent.py` parses TOML contracts (schema 1, max 1 MiB, strict keys), loads
-them from `.ctxproof-contract.toml` or `--contract PATH` (CLI paths must resolve
-inside the repository), and evaluates each claim deterministically:
-
-| Claim kind | Verified when |
-|---|---|
-| `file_changed` | A changed path (including old rename paths) matches the glob |
-| `file_exists` | The literal path exists as a file inside the repository working tree |
-| `symbol_defined` | Python `.py`/`.pyi`: top-level symbol exists in the parsed AST; other supported languages: line-pattern extractor; unsupported extensions are `unverified`; parse failures are `refuted` |
-| `test_passes` | Only with `--run-checks`: command exits `0`. Without it: `unverified`. Non-zero exit or timeout: `refuted`. Launch failure: `unverified` |
-| `docs_updated` | A changed documentation file (`.md`, `.markdown`, `.mdx`, `.rst`) matches the glob |
-| `no_findings` | No active finding in the scan report is at or above the requested severity (suppressed findings do not refute) |
+`ctxproof/agent.py` parses schema 1 and 2 TOML contracts (max 1 MiB, strict keys,
+optional `[scope]`), loads them cleanly, and evaluates **15 deterministic claim kinds**:
+`file_changed`, `file_exists`, `file_removed`, `file_unchanged`, `scope_respected`,
+`content_changed`, `symbol_defined`, `symbol_removed`, `signature_changed`,
+`api_compatible`, `dependency_changed`, `config_changed`, `test_passes`, `docs_updated`,
+and `no_findings`.
 
 Verdicts use required claims: any refuted required claim -> `failed`; otherwise any
-unverified required claim -> `unverified`; otherwise `verified`. Optional claims are
-evaluated and shown but do not change the verdict. At least one claim and one
-required claim are mandatory. Full semantics and output examples are in
-[AGENT_WORKFLOW.md](AGENT_WORKFLOW.md).
+unverified required claim -> `unverified`; otherwise `verified`. `test_passes` commands
+run only with `--run-checks` (and active policy `allow_execution`) through centralized
+`ctxproof/execsec.py`: `shell=False`, allowlisted env variables (secrets stripped),
+process-tree termination on timeout, bounded redacted output capture, structured test
+evidence collection (`JUnit XML`, TAP, `unittest`, `pytest`; detecting empty, stale, or
+failing reports even on exit `0`), and optional Linux `bwrap`/`firejail` sandboxing
+(`--require-sandbox` fails closed if OS isolation is unavailable).
 
-`test_passes` commands run bytes-free through `subprocess` with `shell=False`, `cwd`
-at the repository root, `stdin`/`stdout`/`stderr` at the null device, a timeout
-(1-300 seconds) and a contained relative executable path. **They are not sandboxed.**
-Output is not captured or stored; only exit status is recorded.
+### 3.8 Evidence manifests & optional Ed25519 signing
 
-### 3.8 Evidence manifests
-
-`ctxproof/evidence.py` builds `.ctxproof/evidence.json` (schema 1, kind
-`ctxproof-evidence`) containing:
-
-- repository name and tool version;
-- `state`: full `HEAD` (or `null`), `worktree_digest`, diff mode/label/digest and
-  `files_considered`;
-- `contract`: id, title, SHA-256 of raw contract bytes and repository-relative path;
-- `verdict`, `verification` (full claim results and summary) and `scan` summary;
-- `digest`: `sha256:` plus SHA-256 of canonical JSON without the digest field.
-
-`worktree_digest` streams every tracked and untracked non-ignored entry (excluding
-the manifest's own path) with type markers for regular files, symlinks (target
-recorded, never followed), escaping links, deleted tracked paths, directories and
-unreadable entries. `evidence verify` checks digest integrity with
-`hmac.compare_digest`, structure and verdict validity, then recomputes `HEAD`,
-worktree digest and contract digest, classifying the manifest as `valid` (`0`),
-`valid` with non-verified verdict (`1`) or `stale`/`invalid`/missing (`2`). With
-`--run-checks`, `evidence create` captures state before running claims and refuses
-to write a manifest if commands changed the repository. Details and limits are in
-[EVIDENCE.md](EVIDENCE.md).
+`ctxproof/evidence.py` builds schema 2 `.ctxproof/evidence.json` manifests
+([evidence-v2.schema.json](../schemas/evidence-v2.schema.json)) binding repository
+identity, `HEAD`, git tree hash, submodule state, contract digest, active policy &
+rule digests, analyzer versions, coverage completeness, structured test evidence,
+optional replay challenge `--nonce`, verdict, worktree/diff digests, and separated
+deterministic `reproducible_digest`. Optional Ed25519 signatures (`ctxproof[signing]` /
+`ctxproof/signing.py`) add `--sign-key`, `--detached-sig`, `--trust-store`, key
+rotation, and key revocation while leaving unsigned SHA-256 digests explicitly
+marked as integrity-only (`authenticity: "unsigned"`). Legacy v1 manifests verify cleanly
+with `legacy_schema: true`.
 
 ### 3.9 MCP server
 
-`ctxproof mcp` (with optional global `-C PATH` before `mcp`) starts a read-only
-Model Context Protocol server over stdio using newline-delimited JSON-RPC 2.0. It
-supports protocol revisions `2024-11-05`, `2025-03-26` and `2025-06-18`, and exposes
-six tools with strict input schemas and `readOnlyHint: true`: `ctxproof_check`,
-`ctxproof_list_rules`, `ctxproof_explain_rule`, `ctxproof_impact`,
-`ctxproof_evidence_status` and `ctxproof_languages`. It never writes files, never
-executes commands and opens no sockets. See [MCP.md](MCP.md).
+`ctxproof mcp` (with optional global `-C PATH` before `mcp`, `--policy`, and
+`--trust-store`) starts a hardened read-only MCP stdio server with `1 MiB` bounded
+line reads, JSON nesting cap `64`, `notifications/cancelled` tracking, error
+redaction, protocol revisions `2024-11-05`, `2025-03-26`, and `2025-06-18`, and six
+`readOnlyHint: true` tools: `ctxproof_check`, `ctxproof_list_rules`,
+`ctxproof_explain_rule`, `ctxproof_impact`, `ctxproof_evidence_status`, and
+`ctxproof_languages`. See [MCP.md](MCP.md).
 
 ---
 
 ## 4. Rule reference
 
-Twenty-one rules across eight categories. Confidence is recorded in the catalog and
+Twenty-two rules across eight categories. Confidence is recorded in the catalog and
 shown by `ctxproof rules`, `ctxproof explain` and JSON/SARIF outputs. The catalog is
 the single source of truth in `ctxproof/catalog.py`; tests assert the catalog size
 and metadata.
@@ -327,8 +317,8 @@ and metadata.
 | `SP001` | error | high | Credential formats in added non-deletion lines (cloud keys, provider tokens, JWTs, private-key headers, Slack/Discord webhook URLs, URL-embedded credentials) and secret-like assignments. Matched values and surrounding line text are never echoed. Safe placeholder detection avoids common examples. |
 | `SP002` | error | high | Non-deletion changes to `.env*` files, private key files, keystores and credential stores. File content is not read. |
 | `SP003` | warning | medium | High-entropy quoted literals assigned to secret-like names outside docs and tests, excluding common placeholders and low-entropy examples. Value is not echoed. |
-| `SEC001` | error | high | Added dangerous execution or unsafe deserialization in non-test code: Python `eval`/`exec`, `os.system`/`os.popen`, `subprocess` with `shell=True`, `yaml.load` without a safe loader, `pickle`/`marshal` deserialization, JavaScript `child_process.exec` and `new Function`. |
-| `SEC002` | error | high | Added TLS verification bypasses in non-test code: `verify=False`, unverified SSL contexts, `CERT_NONE`, `rejectUnauthorized: false`, `InsecureSkipVerify: true`, `sslVerify=false`, `check_hostname=False`. |
+| `SEC001` | error | high | Added dangerous execution or unsafe deserialization in non-test code: Python AST inspection (`eval`/`exec`, `os.system`/`os.popen`, `subprocess shell=True`, `yaml.load`, `pickle`/`marshal` with import alias tracking, eliminating docstring/literal false positives) plus line patterns for non-Python code (`child_process.exec`, `new Function`). |
+| `SEC002` | error | high | Added TLS verification bypasses in non-test code (Python AST inspection plus cross-language line patterns): `verify=False`, unverified SSL contexts, `CERT_NONE`, `rejectUnauthorized: false`, `InsecureSkipVerify: true`, `sslVerify=false`, `check_hostname=False`. |
 
 ### 4.2 Documentation and context
 
@@ -364,6 +354,7 @@ and metadata.
 | `QLT003` | warning | high | Added debugger statements and breakpoints. |
 | `RSK001` | warning | medium | Change above configured file or line limits (defaults: 15 files, 400 lines). |
 | `DEP001` | info | medium | Lockfile changed without its manifest. |
+| `DEP002` | warning | medium | Unpinned wildcards (`*`, `latest`), plain HTTP package/index URLs, or unpinned `git+https://`/`git+ssh://` added in manifests (signal only, not CVE data). |
 | `REPO001` | warning | high | Repository without a root README. |
 
 ### 4.6 Language coverage (honest matrix)
@@ -436,7 +427,7 @@ for `default` profile and for unconfigured runs; `strict` profile defaults to
 | `text` | Terminal | Sanitized single-line fields, aligned findings, risk line, optional ANSI color (`NO_COLOR` respected) |
 | `json` | Automation | Schema 2; [schemas/report-v2.schema.json](../schemas/report-v2.schema.json) |
 | `markdown` | PR comments, job summaries | Escaped prose/tables/code spans, findings, suppressed table, risk summary |
-| `sarif` | Code scanning | SARIF 2.1.0, 21 rule descriptors, confidence, fingerprints and risk properties |
+| `sarif` | Code scanning | SARIF 2.1.0, 22 rule descriptors, confidence, fingerprints and risk properties |
 | `html` | Shareable local report | Self-contained, no scripts, no external resources, all dynamic text escaped |
 | `junit` | Test dashboards | One test case per finding; failures at/above threshold, otherwise passed with output |
 
@@ -461,7 +452,7 @@ in output order. Output uses UTF-8 (`ensure_ascii=False`).
 
 ### 6.2 SARIF, HTML and JUnit details
 
-- **SARIF 2.1.0:** schema URI, driver `ctxproof` with all 21 rules ordered by ID,
+- **SARIF 2.1.0:** schema URI, driver `ctxproof` with all 22 rules ordered by ID,
   result `ruleIndex`, `ruleId`, message, properties (severity, category, fix,
   confidence, fingerprint, risk score/level), percent-encoded relative artifact
   URIs and `startLine` regions. Repository-level findings have no `locations`.
@@ -495,15 +486,15 @@ The full threat table (T1-T16) with mitigations and residual risks is in
 | Concern | Control |
 |---|---|
 | Untrusted repository data | Parsed as data only. No Python/JS/build scripts, hooks or config are imported or executed. The sole exception is explicit `--run-checks` on a trusted contract. |
-| Command execution | `test_passes` runs only with `--run-checks`, `shell=False`, timeout, discarded output, contained relative executable. **Not sandboxed**; trust decision belongs to the operator. |
-| Hostile git configuration | Sanitized child environment, `--no-ext-diff`, `--no-textconv`, `--no-color`, `--end-of-options`, validated refs, timeout, bounded capture. |
-| Symlink and path containment | Real-path resolution under repository root for reads, writes, contract and baseline; escaping links skipped; digest records link targets without following. |
-| Terminal / markup injection | `clean_inline` for text and agent/evidence renderers; HTML/Markdown/XML escaping; JSON encoding; SARIF URI quoting. |
-| Secret disclosure | Matched values never echoed; `SP002` files not read; baselines/evidence store no source lines; failures sanitized. |
-| Resource limits | File reads 2 MiB; config/contract 1 MiB; manifest 4 MiB; baseline 8 MiB; git stdout 64 MiB; git stderr 64 KiB; git timeout 60 s; check command timeout 1-300 s. |
+| Command execution | `test_passes` runs only with `--run-checks` (when active `--policy` sets `allow_execution = true`), `shell=False`, allowlisted env (secrets stripped), process-tree timeout termination, bounded secret-redacted capture, structured test verification, and fail-closed `--require-sandbox` on Linux `bwrap`/`firejail` hosts (`restricted-direct` when no OS sandbox is available). |
+| Hostile git configuration | Isolated env (`GIT_CONFIG_GLOBAL=os.devnull`, `GIT_CONFIG_NOSYSTEM=1`), `core.fsmonitor=false`, `--no-ext-diff`, `--no-textconv`, `--no-color`, `--end-of-options`, validated refs, timeout, bounded capture, bare-repo rejection, bounded submodule inspection without remote fetches. |
+| Symlink, special files & traversal | `O_NOFOLLOW`, `stat.S_ISREG` checks, Windows UNC/DOS device/junction guards, real-path containment inside root, case/NFC collision warnings; digest records symlink targets without following. |
+| Terminal / markup injection | `clean_inline` for text and agent/evidence renderers; HTML/Markdown/table-pipe/XML escaping; JSON encoding; SARIF URI quoting. |
+| Secret disclosure | Matched values never echoed; `SP002` files not read; execsec output redacted; baselines/evidence store no raw secret strings or private keys. |
+| Resource limits | Centralized `budgets.py`: file reads 2 MiB; config/contract 1 MiB; evidence 4 MiB; baseline 8 MiB; MCP line 1 MiB; JSON depth 64; XXE-blocked XML; AST lines 25k / nodes 150k; git stdout 64 MiB; execution timeout 1-300 s; sets `coverage_complete=False` on cap. |
 | Network | No network code in the package; MCP uses stdio only. |
-| Evidence integrity | Canonical SHA-256 digest compared in constant time; state-bound to `HEAD`, worktree, diff and contract; invalid/tampered verdict not echoed; mutation guard on `--run-checks`. |
-| Evidence authenticity | **Not provided.** The digest is an integrity checksum, not a signature; anyone who can rewrite the manifest can recompute it. Signing/attestation is deferred. |
+| Policy precedence | External `--policy PATH` (refused if inside the inspected repository) overrides/blocks weakening in `.ctxproof.toml`, `.ctxproof-contract.toml`, and baselines. |
+| Evidence integrity vs. authenticity | Canonical SHA-256 digest (`hmac.compare_digest`) proves state-bound integrity (`HEAD`, tree, submodules, diff, contract, policy, rules, nonce); optional Ed25519 signing (`ctxproof[signing]`, `--trust-store`, `--require-signature`) authenticates signer identity with rotation and revocation. |
 | Configuration | Strict TOML validation, size cap, unknown keys/rule IDs rejected, explicit precedence. |
 | Writes | Only explicit outputs: `init`, `baseline`, `check -o`, `agent template -o`, `evidence create` (atomic unpredictable temp file), and MCP never writes. |
 
@@ -517,126 +508,77 @@ config changes like code.
 
 ## 8. Validation
 
-Validation was run locally on Windows 11 with CPython 3.11.1, 3.12.16 and 3.13.18
-(Git 2.56.1) and in Linux containers (`python:3.11-slim`, `3.12-slim`, `3.13-slim`;
-CPython 3.11.18, 3.12.16 and 3.13.18; Git 2.47.3) through Docker Desktop 29.10.2.
-Hosted GitHub Actions jobs were not executed remotely during this validation; the
-workflow file is pinned and reviewed locally. No macOS host was available. Full
-records are in [TEST_RESULTS.md](engineering/TEST_RESULTS.md).
+Validation for `2.1.0` ran locally on Windows 11 with CPython 3.11.1 (`.venv`,
+with optional `[signing]` and test tooling), 3.12.16 (`-I`, zero deps), and
+3.13.18 (`-I`, zero deps; Git 2.56.1). Native Linux containers, macOS hardware,
+and hosted GitHub Actions runners were **not verified locally** during this pass
+and are recorded transparently as `NOT TESTED` in [TEST_RESULTS.md](engineering/TEST_RESULTS.md)
+and [RELEASE_READINESS.md](engineering/RELEASE_READINESS.md).
 
-### 8.1 Test suite
+### 8.1 Test suite & coverage
 
 ```bash
 python -m unittest discover -s tests -t . -v
 ```
 
-**313 tests on each of six configurations**:
+**353 tests across 40 test modules**:
 
-- Windows CPython 3.11.1, 3.12.16 and 3.13.18: **310 passed, 3 skipped, 0 failures,
-  0 errors** (89.8 s, 93.0 s and 91.3 s respectively).
-- Linux containers CPython 3.11.18, 3.12.16 and 3.13.18: **313 passed, 0 skipped,
-  0 failures, 0 errors** (about 9.4-9.7 s per run).
+- Windows CPython 3.11.1 (`.venv`): **350 passed, 3 skipped, 0 failed, 0 errors** (`193.05s`).
+- Windows CPython 3.12.16 & 3.13.18 (`python -I`, zero third-party deps, tag commit `2b1ea6e`): **346 passed, 7 skipped, 0 failed, 0 errors** (`186.89s` / `185.97s`).
+- Branch coverage (`coverage run --branch --source=ctxproof` on `.venv` 3.11.1): **91.74% statements (`5,719/6,234`), 84.84% branches (`2,172/2,560`), 90% combined**.
 
-The 3 tests skipped on Windows create filesystem symlinks, which requires privileges
-not available to the test process on that host; the same three tests ran and passed
-in the Linux containers. Coverage by area:
+The 3 symlink tests skip on Windows hosts without Developer Mode symlink privilege; the
+4 `test_signing` suites skip cleanly under zero-dependency `-I` runs without PyCA
+`cryptography` (while `test_adversarial_v21` tests fail-closed `unverifiable_no_crypto`
+behavior). Test counts per area:
 
 | Area | Modules (tests) | Total |
 |---|---|---|
 | Core 1.x behavior | `test_cli` (28), `test_config` (10), `test_diffparse` (15), `test_model` (9), `test_render` (11), `test_structure_rules` (22) | 95 |
-| Rules | `test_security` (12), `test_security_extra` (9), `test_documentation` (15), `test_tests` (5), `test_python_ast` (9), `test_catalog` (4) | 54 |
-| Analysis and policy | `test_assessment` (8), `test_astpy` (6), `test_context` (5), `test_depgraph` (11), `test_languages` (3), `test_paths` (8), `test_profiles` (5), `test_scanner` (8), `test_suppressions` (12), `test_config_v2` (12), `test_gitio` (8), `test_textsafe` (6) | 92 |
-| Agent, evidence, MCP | `test_agent` (18), `test_evidence` (15), `test_mcp` (9), `test_cli_v2` (13), `test_render_v2` (12) | 67 |
+| Rules | `test_security` (12), `test_security_extra` (9), `test_documentation` (15), `test_tests` (5), `test_python_ast` (9), `test_catalog` (4), `test_risk` (2) | 56 |
+| Analysis, budgets & policy | `test_assessment` (8), `test_astpy` (6), `test_analyzers` (4), `test_budgets` (5), `test_cache` (2), `test_context` (5), `test_depgraph` (11), `test_languages` (3), `test_paths` (8), `test_policy` (4), `test_profiles` (5), `test_scanner` (8), `test_suppressions` (12), `test_config_v2` (12), `test_gitio` (8), `test_textsafe` (6) | 107 |
+| Agent, execsec, signing, evidence & MCP | `test_agent` (18), `test_execsec` (5), `test_test_evidence` (3), `test_evidence` (15), `test_signing` (4), `test_mcp` (9), `test_cli_v2` (13), `test_render_v2` (12), `test_adversarial_v21` (11) | 90 |
 | Maintenance tooling | `test_benchmark` (2), `test_check_links` (3) | 5 |
-| **Total** | **31 test modules plus helpers** | **313** |
+| **Total** | **40 test modules plus helpers** | **353** |
 
-Test strategy: real temporary Git repositories (`tests/helpers.py`) for every
-end-to-end path; adversarial negative cases for path traversal, option injection,
-oversized inputs, tampered manifests, ANSI/bidi injection, HTML/XML/Markdown
-escaping and MCP protocol errors; secret fixtures are assembled from fragments so the
-repository's own self-scan does not flag test data.
+Test strategy: real temporary Git repositories (`tests/helpers.py`); 17 adversarial
+threat scenarios (`test_adversarial_v21.py`), Hypothesis fuzzing (`scripts/fuzz_harness.py`:
+2,100 generated inputs across 7 parser/MCP/render targets, 0 failures), and AST
+Compare mutation testing (`scripts/mutation_test.py`: 48/48 mutants killed across
+`budgets.py`, `execsec.py`, `signing.py`, `policy.py`).
 
-### 8.2 Self-scan and static checks
+### 8.2 Self-scan, signed self-verification & static checks
 
 ```bash
 python -m compileall -q ctxproof tests scripts
-python -m ctxproof check --fail-on error --color never
+python -m ctxproof check --base HEAD~1 --fail-on error --format json
 python scripts/check_links.py
 ```
 
-- Byte-compilation succeeds for `ctxproof`, `tests` and `scripts`.
-- The final working-tree self-scan of the 2.0 changes reports **0 errors**, one
-  `RSK001` warning (the change itself exceeds the default 15-file/400-line review
-  budget), legacy score `95/100 (A)`, risk `15/100 (moderate)`, and exits `0` at
-  `--fail-on error`. After committing, a clean worktree scan reports no findings
-  (score `100/100 (A)`).
-- All 24 Markdown files are checked by `scripts/check_links.py` (uses
-  `ctxproof.mdlinks`); no broken relative links were found.
+- Self-scan (`ctxproof check --base HEAD~1 --fail-on error --format json`): exits `0`, `0` errors (`errors=0`).
+- Signed self-verification on tag commit `2b1ea6e` (`evidence create --sign-key ...` + `evidence verify --trust-store ... --require-signature`): `status="valid"`, `verdict="verified"` (`7` claims verified, `0` refuted/unverified), `authenticity="valid_trusted"`.
+- Link integrity (`scripts/check_links.py`): **29 Markdown files checked, 0 broken relative links**.
 
-### 8.3 Packaging and installed entry point
+### 8.3 Packaging, SBOM, checksums & installed entry point
 
-An isolated environment was created with `python -m venv`, the wheel built with
-`python -m pip wheel . --no-deps -w dist` (isolated build environment), installed
-with `python -m pip install --no-deps --no-index`, and smoke-tested:
+Built cleanly from tagged commit `2b1ea6e` via `python -m build --outdir dist` and
+verified in a clean `--no-deps` virtualenv plus `twine check --strict`:
 
-- `ctxproof --version` -> `ctxproof 2.0.0`; `ctxproof rules` lists 21 rules;
-  `ctxproof explain SP001` works; `--help` shows all commands.
-- In a temporary repository: `ctxproof doctor --json` returns valid JSON;
-  `ctxproof check --fail-on error --color never` exits `0` and prints the expected
-  summary; `python -m ctxproof ...` works from the installed wheel.
-- MCP stdio handshake (`initialize`, `notifications/initialized`, `tools/list`)
-  returns protocol `2025-06-18`, six tools, and a working `ctxproof_check` call.
-- `evidence create`/`evidence verify` round-trip in the temporary repository returns
-  `valid` / `verified` and exit `0`.
-- The wheel (`ctxproof-2.0.0-py3-none-any.whl`, 96,029 bytes from `pip wheel`, 37
-  archive entries) is platform-independent (`py3-none-any`), declares no runtime
-  dependencies, and contains the `ctxproof` package files plus `.dist-info` metadata.
-  Docs, schemas, examples, scripts and tests remain in the source repository and are
-  not part of the installed wheel.
-
-A second build with `python -m build --sdist --wheel` in a temporary environment with
-`build` produced a 96,113-byte wheel with the same 37-entry layout and
-`ctxproof-2.0.0.tar.gz` (128 entries). The sdist contains the package source,
-docs (15 files), schemas (2), examples (8), scripts (2), tests (33), `.github` (8),
-top-level governance files, `MANIFEST.in`, `action.yml` and `.pre-commit-hooks.yaml`;
-`PKG-INFO` reports version `2.0.0`, `Requires-Python: >=3.11`, MIT license and no
-runtime requirements. Installing the sdist with `pip install --no-deps` in a fresh
-venv resolved `ctxproof` from that venv's `site-packages`; `ctxproof --version`,
-`rules --json` (21 rules) and a temporary-repository `check` passed.
+- `ctxproof-2.1.0-py3-none-any.whl` (`143,798 B`, 44 entries) and `ctxproof-2.1.0.tar.gz` (`326,162 B`, 158 entries): both `twine check --strict` **`PASSED`**.
+- `ctxproof --version` -> `ctxproof 2.1.0`; `ctxproof rules --json` lists 22 rules; `ctxproof doctor` and `pip uninstall -y ctxproof` exit `0`.
+- CycloneDX 1.5 SBOM generated (`dist/ctxproof-2.1.0.cdx.json`, `1,906 B`) and `dist/SHA256SUMS` (`279 B`) attached to [GitHub Release v2.1.0](https://github.com/kmm405sa-cyber/ctxproof/releases/tag/v2.1.0).
 
 ### 8.4 JSON Schema validation
 
-Both schema files were meta-validated and real CLI outputs were validated with
-`jsonschema` 4.26.0 (Draft 2020-12, `FormatChecker`) in a throwaway environment (not
-a project dependency):
+Schemas (`report-v2.schema.json`, `evidence-v1.schema.json`, `evidence-v2.schema.json`)
+were meta-validated and verified against live 2.1.0 CLI JSON outputs with `jsonschema`
+4.26.0 (Draft 2020-12), including the `^[A-Z]{2,4}[0-9]{3}$` fix for `SP*` / `REPO*`.
 
-- `report-v2.schema.json`: a JSON report with findings (5 findings, risk `critical`
-  100) and a second report with a config suppression (3 active findings, 2
-  suppressed, risk `moderate` 31) both validated with 0 errors.
-- `evidence-v1.schema.json`: manifests for verdicts `verified` (claim status
-  `verified`), `failed` (claim status `refuted`) and `unverified` (claim status
-  `unverified`) all validated with 0 errors.
-- Negative controls were rejected: invalid finding confidence plus missing
-  `assessment.score` (2 errors), and `digest: "md5:abc"` plus `verdict: "maybe"`
-  (2 errors).
+### 8.5 Validation not executed locally
 
-### 8.5 Validation of what could not be run
-
-- **Hosted CI:** the GitHub Actions workflow defines a 5-entry test matrix
-  (Ubuntu Python 3.11/3.12/3.13, Windows 3.12, macOS 3.12) plus a packaging job.
-  Actions are pinned to commit SHAs (`actions/checkout` v4.2.2
-  `11bd71901bbe5b1630ceea73d27597364c9af683`, `actions/setup-python` v5.6.0
-  `a26af69be951a213d495a4c3e4e4022e16d87065`, verified via `git ls-remote`).
-  Every command in the workflow was run locally; the YAML is validated by parsing.
-  Remote execution remains unverified.
-- **macOS:** local execution covered Windows 11 and Linux containers on CPython
-  3.11-3.13. No macOS host was available, so the macOS 3.12 CI job and
-  macOS-specific filesystem behavior remain unverified.
-- **Independent security audit:** the security review and adversarial tests are an
-  internal self-review; no third-party audit was commissioned.
-- **PyPI publication:** no PyPI credentials were configured, so publication was not
-  attempted. Release artifacts are attached to the GitHub Release (see
-  [RELEASE_READINESS.md](engineering/RELEASE_READINESS.md)).
+- **Hosted CI & macOS / Linux containers:** workflow `.github/workflows/ci.yml` defines a 5-OS/Python matrix plus packaging job with commit-SHA pinned actions (`checkout` v4.2.2, `setup-python` v5.6.0). Remote runner execution, native Linux container testing (including `bwrap`/`firejail`), and macOS validation remain unverified locally.
+- **Third-party security audit:** security review and adversarial suites are internal engineering verification rather than an external commissioned audit.
+- **PyPI publication:** GitHub `pypi` environment is prepared; PyPI upload awaits owner 2FA setup / API token upload (see [RELEASE_READINESS.md](engineering/RELEASE_READINESS.md)).
 
 ---
 
@@ -644,27 +586,23 @@ a project dependency):
 
 `scripts/benchmark.py` creates disposable repositories (50, 500 and 1,500 tracked
 files), applies deterministic working-tree changes (6, 51 and 101 files), and times
-the real CLI and core functions. Results below are from a single recorded run
-(median of 3 runs; renderers median of 5) on Windows 11, Python 3.11.1, Git
-2.56.1, 16 logical CPUs (AMD64). Full method and caveats are in
-[BENCHMARK_RESULTS.md](engineering/BENCHMARK_RESULTS.md).
+`ctxproof 2.1.0` end-to-end (cold scan vs warm out-of-repo AST cache, CLI, agent/evidence,
+graph construction, peak traced allocation via `tracemalloc`, and complex AST/binary handling).
+Results below were recorded on Windows 11 (`AMD64`), CPython 3.11.1, Git 2.56.1 (`16` logical CPUs).
+Full details are in [BENCHMARK_RESULTS.md](engineering/BENCHMARK_RESULTS.md).
 
-| Scenario | Tracked files | Changed files / lines | Core scan (ms) | CLI `check --format json` (ms) | `agent verify` (ms) | `evidence create` (ms) | `evidence verify` (ms) |
-|---|---|---|---|---|---|---|---|
-| small | 53 | 6 / 21 | 182 | 332 | 330 | 440 | 250 |
-| medium | 503 | 51 / 201 | 389 | 535 | 536 | 957 | 563 |
-| large | 1,503 | 101 / 401 | 755 | 895 | 903 | 2,025 | 1,249 |
+| Scenario | Tracked files | Changed files / lines | Scan no-cache (ms) | Scan warm cache (ms) | CLI `check` (ms) | `agent verify` (ms) | `evidence create` (ms) | `evidence verify` (ms) | Peak mem |
+|---|---|---|---|---|---|---|---|---|---|
+| small | 53 | 6 / 21 | 504.02 | 468.62 (`7.0%`) | 681.71 | 680.18 | 1,147.37 | 640.79 | 64.29 MB |
+| medium | 503 | 51 / 201 | 997.45 | 765.52 (`23.3%`) | 975.70 | 983.57 | 1,756.86 | 1,061.97 | 65.21 MB |
+| large | 1,503 | 101 / 401 | 1,744.97 | 1,233.31 (`29.3%`) | 1,436.61 | 1,444.96 | 2,817.17 | 1,639.23 | 65.44 MB |
 
-Renderer time (ms, median) and output size at the medium scenario (0 errors, 1
-warning `RSK001`): text 0.06 ms / 692 B; JSON 0.09 ms / 2,113 B; Markdown 0.06 ms /
-758 B; SARIF 0.55 ms / 23,092 B; HTML 0.12 ms / 6,343 B; JUnit 0.15 ms / 1,069 B.
-
-Interpretation: process startup and Git subprocesses dominate small-repository
-timings (CLI is roughly 0.2-0.3 s above the core scan). Scan cost grows with changed
-files and repository entries; evidence creation is the heaviest operation because
-it hashes every non-ignored worktree file, and verification re-hashes the worktree.
-These are single-machine numbers, not a performance guarantee; no comparison with
-other tools is claimed.
+Renderer median timings and output sizes at the medium scenario (`22` SARIF rule
+descriptors): text `0.06 ms / 691 B`; JSON `0.12 ms / 2,877 B`; Markdown `0.06 ms / 758 B`;
+SARIF `0.58 ms / 24,377 B`; HTML `0.12 ms / 6,715 B`; JUnit `0.18 ms / 1,069 B`.
+Out-of-repo content-addressed AST caching saved **23.3%** (`medium`) and **29.3%** (`large`),
+while peak traced heap stayed within `64.29 MB`–`65.44 MB`. These are single-machine numbers,
+not a universal performance guarantee.
 
 ---
 
@@ -684,29 +622,13 @@ vulnerabilities. Key limits:
 - **Symbol claims outside Python** rely on line-pattern extractors and can be
   satisfied by declaration-like text in comments or strings. Unsupported extensions
   return `unverified`.
-- **`test_passes` is a spot check.** It proves a process exited `0` at that moment.
-  Output is discarded, test quality/coverage/relevance is not assessed, and a
-  command can have side effects outside the repository even when `evidence create`
-  detects repository mutations.
-- **`--run-checks` is unsandboxed.** Trusted contracts only. `agent verify
-  --run-checks` does not detect repository mutation; use `evidence create
-  --run-checks` for a mutation-guarded artifact.
-- **Evidence authenticity is not provided.** Digests detect corruption/edits when
-  the digest is not recomputed; they are not signatures. Working-tree binding makes
-  any later edit or commit stale evidence by design. `.gitignore`d files and `.git`
-  internals are not hashed. Worktree hashing streams all non-ignored files, so very
-  large repositories cost more time per create/verify.
-- **Contract quality is the author's responsibility.** A contract with weak claims
-  (for example only `file_exists`) can verify trivially. Review contracts like code.
-- **Baseline and suppression effects.** `no_findings` evaluates active findings
-  after configured suppressions/baselines. Expired suppressions are reported but do
-  not fail the run.
-- **Diff parser scope.** Targets standard `git diff --unified=0` output; unusual
-  hand-crafted diffs are not guaranteed.
-- **Deferred from 2.0.0 (not available):** local web dashboard, VS Code extension,
-  GitHub App, full taint/data-flow analysis, Tree-sitter or multi-language AST
-  parsers, online vulnerability database, automatic SBOM/license analysis,
-  in-toto/SLSA signing, remote attestation and a sandboxed plugin ecosystem.
+- **`test_passes` & structured test evidence:** Structured adapters validate reported pass/fail counts and detect empty or stale reports, but cannot detect intentionally fabricated test suites that return exit `0` with passing counts.
+- **`--run-checks` & sandboxing:** Trusted contracts only (requiring policy `allow_execution = true`). On Windows/macOS hosts without Linux `bwrap`/`firejail`, execution uses `restricted-direct` (allowlisted env, timeout, redacted capture, no kernel namespace isolation). Use `--require-sandbox` to fail closed where OS isolation is required.
+- **Evidence authenticity depends on signing configuration:** Unsigned SHA-256 digests establish integrity only (`authenticity: "unsigned"`). Optional Ed25519 signing via `ctxproof[signing]` (`--trust-store`, `--require-signature`) proves signer identity over an unchanged manifest state until revoked. Working-tree binding marks later edits or commits `stale`.
+- **Resource budgets:** Exceeding file count, byte, AST line/node, XML/JSON depth, or graph caps marks `coverage_complete: false` so truncated runs never falsely represent full coverage.
+- **Contract quality is the author's responsibility:** Weak claims verify trivially unless reinforced by `[scope]` and external `--policy PATH` floors.
+- **Diff parser scope:** Targets standard `git diff --unified=0` output; unusual hand-crafted diffs are not guaranteed.
+- **Deferred beyond 2.1.0:** local web dashboard, VS Code extension, GitHub App, inter-procedural taint/data-flow analysis, Tree-sitter or multi-language AST parsers, and online CVE databases.
 - **CI hosting.** The repository includes a GitHub Actions workflow for CI use;
   hosted execution was not part of this local validation, and macOS remains
   unverified. See [RELEASE_READINESS.md](engineering/RELEASE_READINESS.md).
@@ -726,9 +648,9 @@ rather than replace them.
 | Hosted secret scanners | Broad credential detection across full history and many providers | Diff-only, offline check for common formats, URL/webhook credentials and secret-like assignments; no history scanning |
 | Documentation link checkers | Whole-site link graphs, anchors and previews | Links in changed Markdown plus links to files deleted/moved by the change, plus symbol and CLI flag drift |
 | Coverage and mutation tools | Runtime evidence that tests execute code | Never runs tests implicitly; `test_passes` is an explicit contract check with no coverage claim |
-| SAST/taint platforms | Semantic data-flow analysis with rule ecosystems | No taint or multi-language AST by design in 2.0; deterministic, zero-dependency, evidence-focused gate |
-| AI code review agents | Natural-language review and suggestions | Produces deterministic, reproducible verdicts and state-bound evidence; does not generate code or suggestions beyond fixed remediation text |
-| Attestation frameworks (in-toto/SLSA) | Signed provenance and policy | Records integrity-bound local verification state; signing is deferred and explicitly not claimed |
+| SAST/taint platforms | Semantic data-flow analysis with rule ecosystems | No inter-procedural taint or multi-language AST by design in 2.1.0; deterministic, Python AST + pattern, evidence-focused gate |
+| AI code review agents | Natural-language review and suggestions | Produces deterministic, reproducible verdicts, policy enforcement, and state-bound evidence |
+| Attestation frameworks (in-toto/SLSA) | Signed build provenance and policy | Combines state-bound schema 2 manifests, optional Ed25519 trust stores/revocation, and CycloneDX 1.5 SBOM generation |
 
 The intended workflow is to run `ctxproof` first - in a pre-commit hook or early CI
 step - so specialized tools start from a change that is documented, tested in

@@ -48,7 +48,7 @@ Scope: `ctxproof` CLI, analyzer rules, agent verification engine, policy evaluat
 
 ## 4. Threat Matrix (Coverage, Mitigations & Target Controls)
 
-| # | Threat Area | Current v2.0.0 Control | v2.1.0 Hardening Target (Phase 1-3) |
+| # | Threat Area | v2.0.0 Baseline Control | v2.1.0 Implemented Control |
 |---|---|---|---|
 | T1 | **Untrusted repositories & malicious AI-generated code** | Parsed as data only; no imports/exec of repo code; `--no-ext-diff --no-textconv` | Add Python AST checks for `SEC001`/`SEC002`, supply-chain checks (`DEP002`), per-rule error isolation |
 | T2 | **Malicious task contracts & forged agent claims** | Strict TOML schema 1, required claims, deterministic checks (`unverified` for unsupported) | Contract execution separated from contract text via trusted `--policy`, scope/forbidden path enforcement, optional contract signatures |

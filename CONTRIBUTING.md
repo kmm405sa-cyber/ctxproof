@@ -45,7 +45,7 @@ To verify the packaged entry point in isolation:
 ```bash
 python -m pip wheel . --no-deps -w dist
 python -m venv .venv-smoke
-.venv-smoke/Scripts/python -m pip install --no-deps dist/ctxproof-2.0.0-py3-none-any.whl
+.venv-smoke/Scripts/python -m pip install --no-deps dist/ctxproof-2.1.0-py3-none-any.whl
 .venv-smoke/Scripts/ctxproof --version
 ```
 

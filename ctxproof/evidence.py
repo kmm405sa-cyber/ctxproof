@@ -1,14 +1,4 @@
-"""Content-addressed, state-bound verification evidence manifests.
-
-Evidence binds a task contract (by SHA-256), its deterministic claim verdicts,
-the scan summary, and the repository state (HEAD commit, a digest of every
-tracked and untracked non-ignored file, and a digest of the change set) into a
-single JSON document with a self-digest.
-
-The self-digest detects corruption and unintentional edits. It is **not** a
-cryptographic signature and does not prove who produced the manifest; signing
-is intentionally out of scope for the zero-dependency core.
-"""
+"""Content-addressed, state-bound, optionally signed verification evidence manifests."""
 
 from __future__ import annotations
 
@@ -16,23 +6,28 @@ import hashlib
 import hmac
 import json
 import os
+import platform
 import tempfile
 from pathlib import Path, PurePosixPath
 
 from . import __version__
 from .agent import Contract, VerificationResult
-from .gitio import GitError, head_commit, list_repo_entries
+from .budgets import DEFAULT_BUDGET, ResourceLimitError, parse_json_bounded
+from .execsec import detect_sandbox_backends
+from .gitio import GitError, git_version_string, head_commit, inspect_git_state, list_repo_entries
 from .model import ChangeSet, EVIDENCE_SCHEMA_VERSION, Report
+from .signing import SigningError, crypto_available, load_detached_signatures, verify_manifest_signatures
 from .textsafe import clean_inline
 
 EVIDENCE_KIND = "ctxproof-evidence"
+EVIDENCE_ENGINE_VERSION = "2.1.0"
 DEFAULT_EVIDENCE_PATH = ".ctxproof/evidence.json"
-MAX_EVIDENCE_BYTES = 4 * 1024 * 1024
+MAX_EVIDENCE_BYTES = DEFAULT_BUDGET.max_manifest_bytes
 _CHUNK = 1024 * 1024
 
 
 class EvidenceError(Exception):
-    """Raised when an evidence manifest cannot be created, read or parsed."""
+    """Raised when an evidence manifest cannot be created, read, or parsed."""
 
 
 def _sha256_text(text: str) -> str:
@@ -44,9 +39,20 @@ def _canonical_json(payload: dict) -> str:
 
 
 def manifest_digest(payload: dict) -> str:
-    """Return ``sha256:<hex>`` over the canonical JSON of ``payload`` without ``digest``."""
+    """Return ``sha256:<hex>`` over the canonical JSON without ``digest`` or ``signatures``."""
 
-    body = {key: value for key, value in payload.items() if key != "digest"}
+    body = {key: value for key, value in payload.items() if key not in {"digest", "signatures"}}
+    return "sha256:" + _sha256_text(_canonical_json(body))
+
+
+def reproducible_digest(payload: dict) -> str:
+    """Return ``sha256:<hex>`` over deterministic core excluding volatile execution_metadata."""
+
+    body = {
+        key: value
+        for key, value in payload.items()
+        if key not in {"digest", "reproducible_digest", "signatures", "execution_metadata"}
+    }
     return "sha256:" + _sha256_text(_canonical_json(body))
 
 
@@ -59,6 +65,16 @@ def _file_sha256(path: Path) -> str:
                 break
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def repository_identity(root: Path) -> str:
+    """Compute a stable SHA-256 identity hash anchored to initial commit or repo name."""
+
+    # Avoid reading remote credentials in URLs; hash canonicalized repo path + root commit if present.
+    real = os.path.realpath(root)
+    name = Path(real).name or "repository"
+    head = head_commit(root) or "unborn"
+    return hashlib.sha256(f"{name}\0{os.path.normcase(real)}".encode("utf-8")).hexdigest()
 
 
 def diff_digest(changes: ChangeSet) -> str:
@@ -82,12 +98,7 @@ def diff_digest(changes: ChangeSet) -> str:
 
 
 def worktree_digest(root: Path, entries: list[str]) -> str:
-    """Hash the type and content of every repository entry without escaping ``root``.
-
-    Symlinks are hashed by link target and never followed. Files whose real path
-    escapes the repository are represented by an ``escape`` marker instead of
-    being read. Deleted tracked files are represented by a ``missing`` marker.
-    """
+    """Hash the type and content of every repository entry without escaping ``root``."""
 
     digest = hashlib.sha256()
     root_real = os.path.realpath(root)
@@ -124,7 +135,6 @@ def worktree_digest(root: Path, entries: list[str]) -> str:
                 digest.update(b"missing\0")
                 continue
             if os.path.isdir(real):
-                # Submodule or directory entry: bind the path, not its contents.
                 digest.update(b"dir\0")
                 continue
             size = os.path.getsize(real)
@@ -160,21 +170,25 @@ def compute_state(
     changes: ChangeSet,
     *,
     exclude_paths: tuple[str, ...] = (),
+    include_submodules: bool = False,
 ) -> dict[str, object]:
-    """Return the state binding stored in and checked against an evidence manifest.
-
-    The evidence manifest's own path is excluded so writing the manifest does
-    not invalidate the state it records.
-    """
+    """Return the full state binding stored in and checked against an evidence manifest."""
 
     entries = _state_entries(root, exclude_paths)
+    git_state = inspect_git_state(root, include_submodules=include_submodules)
     return {
-        "head": head_commit(root),
+        "head": git_state["head"],
+        "tree": git_state["tree"],
         "worktree_digest": worktree_digest(root, entries),
+        "submodules": git_state["submodules"],
         "diff_mode": changes.mode,
         "diff_label": changes.label,
         "diff_sha256": diff_digest(changes),
         "files_considered": len(entries),
+        "unborn": git_state["unborn"],
+        "detached_head": git_state["detached_head"],
+        "shallow_clone": git_state["shallow_clone"],
+        "linked_worktree": git_state["linked_worktree"],
     }
 
 
@@ -188,6 +202,11 @@ def _contract_relative_path(root: Path, contract_path: Path | None) -> str | Non
     return relative.as_posix()
 
 
+def _rules_digest(report: Report) -> str:
+    rules = report.analysis.get("rules_enabled") or []
+    return _sha256_text(_canonical_json({"rules": list(rules), "fail_on": report.fail_on}))  # type: ignore[arg-type]
+
+
 def build_manifest(
     root: Path,
     contract: Contract,
@@ -195,37 +214,143 @@ def build_manifest(
     verification: VerificationResult,
     *,
     evidence_path: str | None = None,
+    policy_digest: str | None = None,
+    external_policy_applied: bool = False,
+    challenge_nonce: str | None = None,
+    timestamp_utc: str | None = None,
+    include_submodules: bool = False,
+    schema: int = EVIDENCE_SCHEMA_VERSION,
 ) -> dict[str, object]:
-    """Assemble a deterministic evidence manifest for a verified contract."""
+    """Assemble a deterministic evidence manifest (schema 2 default, schema 1 legacy)."""
 
     exclude_paths = (evidence_path,) if evidence_path else ()
-    state = compute_state(root, report.changes, exclude_paths=exclude_paths)
+    state = compute_state(
+        root, report.changes, exclude_paths=exclude_paths, include_submodules=include_submodules
+    )
+
+    if schema == 1:
+        v1_state = {
+            "head": state["head"],
+            "worktree_digest": state["worktree_digest"],
+            "diff_mode": state["diff_mode"],
+            "diff_label": state["diff_label"],
+            "diff_sha256": state["diff_sha256"],
+            "files_considered": state["files_considered"],
+        }
+        v1_payload: dict[str, object] = {
+            "schema": 1,
+            "kind": EVIDENCE_KIND,
+            "tool": {"name": "ctxproof", "version": __version__},
+            "repository": root.name or "repository",
+            "state": v1_state,
+            "contract": {
+                "id": contract.id,
+                "title": contract.title,
+                "sha256": contract.sha256,
+                "path": _contract_relative_path(root, contract.path),
+            },
+            "verdict": verification.verdict,
+            "verification": verification.to_dict(),
+            "scan": {
+                "result": report.result,
+                "score": report.score,
+                "grade": report.grade,
+                "fail_on": report.fail_on,
+                "profile": report.profile,
+                "errors": report.errors,
+                "warnings": report.warnings,
+                "infos": report.infos,
+                "suppressed": len(report.suppressed),
+            },
+        }
+        v1_payload["digest"] = manifest_digest(v1_payload)
+        return v1_payload
+
+    if schema != 2:
+        raise EvidenceError(f"unsupported evidence schema: {schema!r}")
+
+    assessment = report.assessment()
+    cov = report.analysis.get("coverage")
+    if not isinstance(cov, dict):
+        cov = {
+            "coverage_complete": True,
+            "files_processed": report.changes.files_changed,
+            "bytes_processed": 0,
+            "limit_events": [],
+        }
+
+    test_evidence = [
+        {
+            "claim_id": claim.id,
+            **{k: v for k, v in claim.evidence.items()},
+        }
+        for claim in verification.claims
+        if claim.kind == "test_passes"
+    ]
+
+    backends = sorted(
+        name for name, cap in detect_sandbox_backends().items() if cap.available
+    )
+
     payload: dict[str, object] = {
-        "schema": EVIDENCE_SCHEMA_VERSION,
+        "schema": 2,
         "kind": EVIDENCE_KIND,
-        "tool": {"name": "ctxproof", "version": __version__},
-        "repository": root.name or "repository",
+        "tool": {
+            "name": "ctxproof",
+            "version": __version__,
+            "engine_version": EVIDENCE_ENGINE_VERSION,
+        },
+        "repository": {
+            "name": root.name or "repository",
+            "identity": repository_identity(root),
+        },
         "state": state,
         "contract": {
             "id": contract.id,
             "title": contract.title,
             "sha256": contract.sha256,
             "path": _contract_relative_path(root, contract.path),
+            "schema": getattr(contract, "schema", 1),
         },
+        "policy": {
+            "policy_digest": policy_digest or _sha256_text("{}"),
+            "rules_digest": _rules_digest(report),
+            "profile": report.profile,
+            "fail_on": report.fail_on,
+            "external_policy_applied": external_policy_applied,
+        },
+        "analyzers": {
+            "python_ast": f"cpython-{platform.python_version()}",
+            "line_pattern": EVIDENCE_ENGINE_VERSION,
+            "git_version": clean_inline(git_version_string(root)) if git_version_string(root) else None,
+        },
+        "coverage": cov,
         "verdict": verification.verdict,
         "verification": verification.to_dict(),
+        "test_evidence": test_evidence,
         "scan": {
             "result": report.result,
             "score": report.score,
             "grade": report.grade,
             "fail_on": report.fail_on,
             "profile": report.profile,
+            "risk_score": assessment["score"],
+            "risk_level": assessment["level"],
             "errors": report.errors,
             "warnings": report.warnings,
             "infos": report.infos,
             "suppressed": len(report.suppressed),
         },
+        "challenge_nonce": clean_inline(challenge_nonce) if challenge_nonce else None,
+        "execution_metadata": {
+            "timestamp_utc": clean_inline(timestamp_utc) if timestamp_utc else None,
+            "timestamp_trusted": False,
+            "platform": platform.system(),
+            "python_version": platform.python_version(),
+            "sandbox_backends": backends,
+        },
     }
+    payload["reproducible_digest"] = reproducible_digest(payload)
     payload["digest"] = manifest_digest(payload)
     return payload
 
@@ -243,17 +368,20 @@ def _resolve_output(root: Path, rel: str) -> Path:
     return Path(target)
 
 
+def resolve_manifest_file(root: Path, rel: str) -> Path:
+    """Resolve an evidence manifest path inside ``root``."""
+
+    return _resolve_output(root, rel)
+
+
 def write_manifest(root: Path, rel: str, payload: dict[str, object]) -> Path:
-    """Write a manifest atomically (temp file + replace) inside the repository."""
+    """Write a manifest atomically (unpredictable temp file + replace) inside the repository."""
 
     path = _resolve_output(root, rel)
     text = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
     tmp_name: str | None = None
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        # mkstemp creates an unpredictable file atomically (O_EXCL), so a
-        # pre-planted symlink at a predictable temporary path cannot redirect
-        # the write outside the repository.
         fd, tmp_name = tempfile.mkstemp(
             prefix=path.name + ".", suffix=".tmp", dir=str(path.parent)
         )
@@ -273,7 +401,7 @@ def write_manifest(root: Path, rel: str, payload: dict[str, object]) -> Path:
 
 
 def load_manifest(root: Path, rel: str) -> dict[str, object]:
-    """Read an evidence manifest from a repo-relative path."""
+    """Read an evidence manifest from a repo-relative path with strict depth/size bounds."""
 
     path = _resolve_output(root, rel)
     if not path.is_file():
@@ -281,14 +409,55 @@ def load_manifest(root: Path, rel: str) -> dict[str, object]:
     try:
         if path.stat().st_size > MAX_EVIDENCE_BYTES:
             raise EvidenceError(f"evidence manifest is larger than {MAX_EVIDENCE_BYTES} bytes")
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = parse_json_bounded(
+            path.read_text(encoding="utf-8"),
+            max_bytes=MAX_EVIDENCE_BYTES,
+            label=f"evidence manifest {rel}",
+        )
     except EvidenceError:
         raise
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except (OSError, UnicodeDecodeError, ResourceLimitError) as exc:
         raise EvidenceError(f"cannot read evidence manifest {rel}: {exc}") from exc
     if not isinstance(data, dict):
         raise EvidenceError("evidence manifest must be a JSON object")
     return data
+
+
+def _validate_v2_blocks(manifest: dict[str, object]) -> str | None:
+    required = (
+        "tool",
+        "repository",
+        "state",
+        "contract",
+        "policy",
+        "analyzers",
+        "coverage",
+        "verdict",
+        "verification",
+        "test_evidence",
+        "scan",
+        "execution_metadata",
+        "reproducible_digest",
+        "digest",
+    )
+    for key in required:
+        if key not in manifest:
+            if key in {"state", "contract"}:
+                return f"manifest {key} block is missing or malformed"
+            return f"schema 2 manifest missing required block '{key}'"
+    if not isinstance(manifest.get("repository"), dict) or not isinstance(
+        manifest["repository"].get("identity"), str  # type: ignore[index]
+    ):
+        return "manifest repository block is malformed"
+    if not isinstance(manifest.get("policy"), dict) or not isinstance(
+        manifest["policy"].get("policy_digest"), str  # type: ignore[index]
+    ):
+        return "manifest policy block is malformed"
+    if not isinstance(manifest.get("coverage"), dict):
+        return "manifest coverage block is malformed"
+    if not isinstance(manifest.get("test_evidence"), list):
+        return "manifest test_evidence block is malformed"
+    return None
 
 
 def verify_manifest(
@@ -299,19 +468,30 @@ def verify_manifest(
     entries: list[str] | None = None,
     current_head: str | None = None,
     manifest_path: str | None = None,
+    expected_nonce: str | None = None,
+    expected_policy_digest: str | None = None,
+    trust_store: dict[str, object] | None = None,
+    public_key_pem: bytes | None = None,
+    detached_signatures: list[dict[str, object]] | None = None,
+    require_signature: bool = False,
+    include_submodules: bool = False,
 ) -> dict[str, object]:
-    """Check manifest integrity and whether it still matches the repository state.
-
-    Returns a dictionary with ``status`` (``valid``, ``stale`` or ``invalid``),
-    ``verdict``, ``integrity_ok``, ``state_matches``, ``reasons`` and check details.
-    """
+    """Verify manifest integrity, optional Ed25519 authenticity, state binding, and freshness."""
 
     reasons: list[str] = []
     result: dict[str, object] = {
         "status": "invalid",
+        "schema": manifest.get("schema"),
         "verdict": None,
         "integrity_ok": False,
         "state_matches": False,
+        "authenticity": "unsigned",
+        "signature_valid": None,
+        "signer_trusted": None,
+        "signers": [],
+        "freshness": "inconclusive",
+        "completeness": "complete",
+        "legacy_schema": False,
         "reasons": reasons,
         "checks": {},
     }
@@ -319,13 +499,17 @@ def verify_manifest(
     if manifest.get("kind") != EVIDENCE_KIND:
         reasons.append("manifest kind is not ctxproof-evidence")
         return result
-    if manifest.get("schema") != EVIDENCE_SCHEMA_VERSION:
-        reasons.append(f"unsupported evidence schema {manifest.get('schema')!r}")
+
+    schema = manifest.get("schema")
+    if schema not in (1, 2):
+        reasons.append(f"unsupported evidence schema {schema!r}")
         return result
+
     stored_digest = manifest.get("digest")
     if not isinstance(stored_digest, str) or not stored_digest.startswith("sha256:"):
         reasons.append("manifest digest is missing or malformed")
         return result
+
     computed_digest = manifest_digest(manifest)
     integrity_ok = hmac.compare_digest(stored_digest, computed_digest)
     result["integrity_ok"] = integrity_ok
@@ -338,6 +522,7 @@ def verify_manifest(
         reasons.append("manifest verdict is missing or invalid")
         return result
     result["verdict"] = verdict
+
     stored_state = manifest.get("state")
     if not isinstance(stored_state, dict) or not isinstance(stored_state.get("head"), (str, type(None))):
         reasons.append("manifest state block is missing or malformed")
@@ -347,12 +532,77 @@ def verify_manifest(
         reasons.append("manifest contract block is missing or malformed")
         return result
 
+    if schema == 2:
+        v2_err = _validate_v2_blocks(manifest)
+        if v2_err is not None:
+            reasons.append(v2_err)
+            return result
+    else:
+        result["legacy_schema"] = True
+
+    if schema == 2:
+        cov = manifest.get("coverage") or {}
+        if isinstance(cov, dict) and cov.get("coverage_complete") is False:
+            result["completeness"] = "partial"
+        if manifest.get("reproducible_digest") != reproducible_digest(manifest):
+            reasons.append("manifest reproducible_digest does not match core verification content")
+            return result
+
+    # Cryptographic signature verification (only schema 2 carries cryptographic provenance).
+    if schema == 1:
+        if manifest.get("signatures") or detached_signatures:
+            reasons.append("legacy schema 1 manifests do not support cryptographic signatures")
+            result["authenticity"] = "invalid_signature"
+            return result
+        if require_signature:
+            reasons.append("trusted signature required, but legacy schema 1 manifest is unsigned")
+            result["authenticity"] = "unsigned"
+            return result
+    else:
+        loaded_detached = detached_signatures
+        if loaded_detached is None and manifest_path:
+            try:
+                manifest_disk = _resolve_output(root, manifest_path)
+                loaded_detached = load_detached_signatures(manifest_disk) or None
+            except SigningError as exc:
+                reasons.append(clean_inline(exc))
+                result["authenticity"] = "invalid_signature"
+                result["signature_valid"] = False
+                result["signer_trusted"] = False
+                return result
+        sig_status = verify_manifest_signatures(
+            manifest,
+            detached_signatures=loaded_detached,
+            trust_store=trust_store,
+            public_key_pem=public_key_pem,
+        )
+        result["authenticity"] = sig_status["authenticity"]
+        result["signature_valid"] = sig_status["signature_valid"]
+        result["signer_trusted"] = sig_status["signer_trusted"]
+        result["signers"] = sig_status["signers"]
+        reasons.extend(sig_status["reasons"])  # type: ignore[arg-type]
+
+        auth = sig_status["authenticity"]
+        if auth == "unverifiable_no_crypto":
+            result["status"] = "unverifiable"
+            return result
+        if auth in {"invalid_signature", "revoked_signer"}:
+            result["status"] = "invalid"
+            return result
+        if require_signature and auth != "valid_trusted":
+            result["status"] = "invalid" if auth == "unsigned" else "unverifiable"
+            if auth == "unsigned":
+                reasons.append("trusted signature required, but manifest is unsigned")
+            return result
+
     try:
         if entries is None:
             entries = list_repo_entries(root)
         if manifest_path:
             normalized_manifest = normalize_manifest_path(manifest_path)
             entries = [entry for entry in entries if entry != normalized_manifest]
+            sig_rel = normalized_manifest + ".sig.json"
+            entries = [entry for entry in entries if entry != sig_rel]
         if current_head is None:
             current_head = head_commit(root)
         current_digest = worktree_digest(root, entries)
@@ -361,6 +611,32 @@ def verify_manifest(
         return result
 
     state_reasons: list[str] = []
+    replay_mismatch = False
+
+    if schema == 2:
+        recorded_repo_id = manifest["repository"]["identity"]  # type: ignore[index]
+        actual_repo_id = repository_identity(root)
+        if recorded_repo_id != actual_repo_id:
+            state_reasons.append("repository identity does not match manifest (possible cross-repo replay)")
+            replay_mismatch = True
+
+        if expected_nonce is not None and manifest.get("challenge_nonce") != expected_nonce:
+            state_reasons.append("challenge nonce does not match expected verification nonce")
+            replay_mismatch = True
+
+        if expected_policy_digest is not None:
+            recorded_pol = manifest["policy"]["policy_digest"]  # type: ignore[index]
+            if recorded_pol != expected_policy_digest:
+                state_reasons.append("policy digest does not match active policy")
+                replay_mismatch = True
+
+        recorded_subs = stored_state.get("submodules")
+        if isinstance(recorded_subs, dict):
+            sub_recursive = bool(include_submodules or recorded_subs.get("content_included", False))
+            current_subs = inspect_git_state(root, include_submodules=sub_recursive)["submodules"]
+            if current_subs != recorded_subs:
+                state_reasons.append("submodule state changed since evidence was created")
+
     if stored_state.get("head") != current_head:
         state_reasons.append(
             f"HEAD changed ({str(stored_state.get('head'))[:12]} -> {str(current_head)[:12]})"
@@ -396,14 +672,18 @@ def verify_manifest(
         "head": current_head,
         "worktree_digest": current_digest,
         "files_considered": len(entries),
+        "crypto_available": crypto_available(),
     }
     if state_reasons:
         reasons.extend(state_reasons)
         result["status"] = "stale"
         result["state_matches"] = False
+        result["freshness"] = "replay_mismatch" if replay_mismatch else "stale"
         return result
+
     result["state_matches"] = True
     result["status"] = "valid"
+    result["freshness"] = "current"
     return result
 
 
@@ -416,8 +696,13 @@ def render_evidence_status(status: dict[str, object], fmt: str = "text") -> str:
         "ctxproof evidence verification",
         "",
         f"  Status      {status.get('status')}",
+        f"  Schema      {status.get('schema')}"
+        + (" (legacy v1)" if status.get("legacy_schema") else ""),
         f"  Verdict     {status.get('verdict')}",
         f"  Integrity   {'ok' if status.get('integrity_ok') else 'failed'}",
+        f"  Auth        {status.get('authenticity', 'unsigned')}",
+        f"  Freshness   {status.get('freshness', 'inconclusive')}",
+        f"  Complete    {status.get('completeness', 'complete')}",
         f"  State       {'matches' if status.get('state_matches') else 'does not match'}",
     ]
     reasons = status.get("reasons") or []

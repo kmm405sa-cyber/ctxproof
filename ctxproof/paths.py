@@ -1,10 +1,12 @@
-"""Path classification helpers shared across rules."""
+"""Path classification, containment, special-file guards, and collision checks."""
 
 from __future__ import annotations
 
 import fnmatch
 import os
 import re
+import stat
+import unicodedata
 from pathlib import Path, PurePosixPath
 
 DOC_EXTENSIONS: frozenset[str] = frozenset({".md", ".markdown", ".mdx", ".rst"})
@@ -48,6 +50,17 @@ TEST_DIR_NAMES: frozenset[str] = frozenset({"test", "tests", "__tests__", "spec"
 _TEST_NAME_RE = re.compile(
     r"(^test_|_test\.[a-z0-9]+$|\.test\.[a-z0-9]+$|\.spec\.[a-z0-9]+$|tests?\.cs$)"
 )
+_WINDOWS_RESERVED_DEVICES: frozenset[str] = frozenset(
+    {
+        "CON",
+        "PRN",
+        "AUX",
+        "NUL",
+        *(f"COM{i}" for i in range(1, 10)),
+        *(f"LPT{i}" for i in range(1, 10)),
+    }
+)
+_FILE_ATTRIBUTE_REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x0400)
 
 
 def posix(path: str) -> str:
@@ -90,33 +103,173 @@ def is_dunder_module(path: str) -> bool:
     return name in {"__init__.py", "__main__.py", "__init__.pyi"}
 
 
+def has_unsafe_path_shape(rel: str) -> bool:
+    """Return True for traversal, UNC/device paths, reserved names, NUL, or empty parts."""
+
+    if not rel or "\0" in rel:
+        return True
+    if rel.startswith(("//", "\\\\", "\\")):
+        return True
+    normalized = posix(rel)
+    if normalized.startswith(("/", "//")):
+        return True
+    pure = PurePosixPath(normalized)
+    if not pure.parts or pure.is_absolute() or ":" in pure.parts[0]:
+        return True
+    for part in pure.parts:
+        if part in {".", "..", ""}:
+            return True
+        stem = part.split(".", 1)[0].upper()
+        if stem in _WINDOWS_RESERVED_DEVICES:
+            return True
+    return False
+
+
+def is_reparse_or_symlink(path: Path) -> bool:
+    """Return True when ``path`` is a symlink or a Windows NTFS junction/reparse point."""
+
+    is_junction = getattr(os.path, "isjunction", None)
+    if is_junction is not None:
+        try:
+            if is_junction(path):
+                return True
+        except OSError:
+            pass
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    if stat.S_ISLNK(st.st_mode):
+        return True
+    attrs = getattr(st, "st_file_attributes", 0)
+    return bool(attrs & _FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def _is_contained(root_real: str, target_real: str) -> bool:
+    try:
+        if os.path.commonpath([root_real, target_real]) != root_real:
+            return False
+    except ValueError:
+        return False
+    if os.path.normcase(target_real) == os.path.normcase(root_real):
+        return False
+    return True
+
+
 def repo_path(root: Path, rel: str) -> Path | None:
     """Return the resolved path for a repo-relative ``rel`` if it stays inside ``root``.
 
-    Rejects NUL bytes, absolute paths, drive-qualified paths, ``..`` segments,
-    the repository root itself, and symlinks (or junctions) whose real target
-    escapes the repository.
+    Rejects NUL bytes, UNC/device prefixes, Windows reserved device names,
+    absolute/drive-qualified paths, ``..`` segments, the repository root
+    itself, and symlinks or junctions whose real target escapes ``root``.
     """
 
-    if not rel or "\0" in rel:
+    if has_unsafe_path_shape(rel):
         return None
     normalized = posix(rel)
     pure = PurePosixPath(normalized)
-    if not pure.parts or pure.is_absolute() or ":" in pure.parts[0]:
-        return None
-    if any(part in {"..", ""} for part in pure.parts):
-        return None
     root_real = os.path.realpath(root)
     candidate = os.path.join(root_real, *pure.parts)
+    # Check intermediate directories and the leaf for junctions/symlinks escaping root.
+    probe = Path(root_real)
+    for part in pure.parts:
+        probe = probe / part
+        if is_reparse_or_symlink(probe):
+            try:
+                resolved_link = os.path.realpath(probe)
+            except OSError:
+                return None
+            if not _is_contained(root_real, resolved_link):
+                return None
     target_real = os.path.realpath(candidate)
-    try:
-        if os.path.commonpath([root_real, target_real]) != root_real:
-            return None
-    except ValueError:
-        return None
-    if os.path.normcase(target_real) == os.path.normcase(root_real):
+    if not _is_contained(root_real, target_real):
         return None
     return Path(target_real)
+
+
+def safe_read_bytes(
+    root: Path,
+    rel: str,
+    *,
+    max_bytes: int = 2 * 1024 * 1024,
+) -> bytes | None:
+    """Safely read bytes of a regular repository file with containment and TOCTOU checks.
+
+    Returns ``None`` if missing, escaping, non-regular (FIFO/socket/device/dir),
+    oversized, or concurrently replaced while opening.
+    """
+
+    target = repo_path(root, rel)
+    if target is None:
+        return None
+    try:
+        st_before = os.stat(target, follow_symlinks=True)
+    except OSError:
+        return None
+    if not stat.S_ISREG(st_before.st_mode):
+        return None
+    if st_before.st_size > max_bytes:
+        return None
+
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
+    # Target has already been resolved to the canonical in-repo path via realpath;
+    # O_NOFOLLOW prevents swapping the resolved final component with a link.
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    if nofollow:
+        flags |= nofollow
+    try:
+        fd = os.open(str(target), flags)
+    except OSError:
+        return None
+    try:
+        st_fd = os.fstat(fd)
+        if not stat.S_ISREG(st_fd.st_mode):
+            return None
+        if (st_before.st_ino and st_fd.st_ino and st_before.st_ino != st_fd.st_ino) or (
+            st_fd.st_size > max_bytes
+        ):
+            return None
+        chunks: list[bytes] = []
+        remaining = max_bytes + 1
+        while remaining > 0:
+            chunk = os.read(fd, min(65536, remaining))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        data = b"".join(chunks)
+        if len(data) > max_bytes:
+            return None
+        return data
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+
+
+def detect_path_collisions(paths: list[str]) -> list[dict[str, object]]:
+    """Detect case-insensitive and Unicode NFC/NFD path collisions in a file list."""
+
+    by_folded: dict[str, set[str]] = {}
+    by_unicode: dict[str, set[str]] = {}
+    for raw in paths:
+        norm = posix(raw)
+        by_folded.setdefault(norm.casefold(), set()).add(norm)
+        by_unicode.setdefault(unicodedata.normalize("NFC", norm), set()).add(norm)
+
+    collisions: list[dict[str, object]] = []
+    seen_groups: set[tuple[str, ...]] = set()
+    for kind, bucket in (("case", by_folded), ("unicode", by_unicode)):
+        for group in bucket.values():
+            if len(group) <= 1:
+                continue
+            ordered = tuple(sorted(group))
+            if ordered in seen_groups:
+                continue
+            seen_groups.add(ordered)
+            collisions.append({"kind": kind, "paths": list(ordered)})
+    collisions.sort(key=lambda item: tuple(item["paths"]))  # type: ignore[arg-type]
+    return collisions
 
 
 def is_excluded(path: str, patterns: tuple[str, ...] | list[str]) -> bool:

@@ -1,9 +1,9 @@
-"""Read-only MCP (Model Context Protocol) server over stdio.
+"""Hardened read-only MCP (Model Context Protocol) server over stdio.
 
 Implements the newline-delimited JSON-RPC transport used by MCP stdio clients
-for protocol versions 2024-11-05, 2025-03-26 and 2025-06-18. The server exposes
-only read-only tools; it never writes files, never executes repository or
-contract commands, and never performs network access.
+for protocol versions 2024-11-05, 2025-03-26 and 2025-06-18. Enforces request
+size limits, JSON nesting limits, argument length validation, cancellation
+tracking, secret redaction, and optional trusted operator policies.
 """
 
 from __future__ import annotations
@@ -14,8 +14,9 @@ from pathlib import Path
 from typing import IO, Any
 
 from . import __version__
+from .budgets import DEFAULT_BUDGET, ResourceLimitError, parse_json_bounded
 from .catalog import RULES, rules_in_display_order
-from .config import Config, ConfigError, load_config
+from .config import Config, ConfigError
 from .depgraph import analyze_impact, render_impact_text
 from .evidence import (
     EvidenceError,
@@ -23,8 +24,10 @@ from .evidence import (
     normalize_manifest_path,
     verify_manifest,
 )
+from .execsec import redact_secrets, secret_values_from_env
 from .gitio import GitError, collect_changes, list_repo_files
 from .languages import capability_matrix
+from .policy import TrustedPolicy, evaluate_policy
 from .render import render
 from .scanner import scan
 from .textsafe import clean_inline
@@ -38,6 +41,11 @@ METHOD_NOT_FOUND = -32601
 INVALID_PARAMS = -32602
 INTERNAL_ERROR = -32603
 NOT_INITIALIZED = -32002
+
+MAX_MCP_MESSAGE_BYTES = DEFAULT_BUDGET.max_mcp_message_bytes
+_MAX_BASE_LEN = 256
+_MAX_RULE_LEN = 32
+_MAX_PATH_LEN = 512
 
 _INSTRUCTIONS = (
     "ctxproof is an offline, read-only verification layer for code changes. "
@@ -140,8 +148,8 @@ _TOOL_DEFINITIONS: tuple[dict[str, Any], ...] = (
     {
         "name": "ctxproof_evidence_status",
         "description": (
-            "Verify the integrity and state binding of a ctxproof evidence manifest "
-            "(default .ctxproof/evidence.json). Read-only."
+            "Verify the integrity, optional signature authenticity, freshness, and state binding "
+            "of a ctxproof evidence manifest (default .ctxproof/evidence.json). Read-only."
         ),
         "inputSchema": {
             "type": "object",
@@ -184,16 +192,15 @@ def _error_response(request_id: Any, code: int, message: str) -> dict[str, Any]:
     return {
         "jsonrpc": "2.0",
         "id": request_id,
-        "error": {"code": code, "message": message},
+        "error": {"code": code, "message": clean_inline(message)},
     }
 
 
 def _tool_result(text: str, *, is_error: bool = False) -> dict[str, Any]:
-    result: dict[str, Any] = {
+    return {
         "content": [{"type": "text", "text": text}],
         "isError": is_error,
     }
-    return result
 
 
 def _validate_arguments(arguments: Any, allowed: set[str]) -> dict[str, Any]:
@@ -207,13 +214,36 @@ def _validate_arguments(arguments: Any, allowed: set[str]) -> dict[str, Any]:
     return arguments
 
 
+def _validate_bounded_str(value: Any, *, field: str, max_len: int) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise _InvalidParams(f"{field} must be a non-empty string")
+    if "\0" in value or "\n" in value or "\r" in value:
+        raise _InvalidParams(f"{field} contains forbidden control characters")
+    if len(value) > max_len:
+        raise _InvalidParams(f"{field} exceeds maximum length ({max_len} chars)")
+    return value.strip()
+
+
 class McpServer:
     """Protocol handler decoupled from stdio for in-process testing."""
 
-    def __init__(self, root: Path, config: Config | None = None) -> None:
+    def __init__(
+        self,
+        root: Path,
+        config: Config | None = None,
+        policy: TrustedPolicy | None = None,
+        trust_store: dict[str, object] | None = None,
+    ) -> None:
         self.root = root
         self.config = config or Config()
+        self.policy = policy
+        self.trust_store = trust_store
         self.initialized = False
+        self.cancelled_ids: set[Any] = set()
+        self._env_secrets = secret_values_from_env()
+
+    def _safe_error_text(self, message: object) -> str:
+        return redact_secrets(clean_inline(message), extra_secrets=self._env_secrets)
 
     # -- dispatch ---------------------------------------------------------
 
@@ -227,14 +257,23 @@ class McpServer:
                 message.get("id"), INVALID_REQUEST, "invalid JSON-RPC 2.0 request"
             )
         method = message["method"]
+        if len(method) > 128:
+            return _error_response(message.get("id"), INVALID_REQUEST, "method name too long")
         is_notification = "id" not in message
         request_id = message.get("id")
+        if request_id is not None and not isinstance(request_id, (str, int)):
+            return _error_response(None, INVALID_REQUEST, "request id must be string, integer, or null")
+
         if is_notification:
-            # Notifications never receive a response. Mark initialization complete
-            # on notifications/initialized; ignore other notifications.
-            if method == "notifications/initialized" and self.initialized:
-                return None
+            if method == "notifications/cancelled" and isinstance(message.get("params"), dict):
+                target_id = message["params"].get("requestId")
+                if isinstance(target_id, (str, int)):
+                    self.cancelled_ids.add(target_id)
             return None
+
+        if request_id is not None and request_id in self.cancelled_ids:
+            self.cancelled_ids.discard(request_id)
+            return _error_response(request_id, -32800, "request cancelled")
 
         if method == "initialize":
             return self._initialize(request_id, message.get("params"))
@@ -317,10 +356,8 @@ class McpServer:
             return _tool_result(json.dumps(payload, indent=2, ensure_ascii=False))
         if name == "ctxproof_explain_rule":
             args = _validate_arguments(arguments, {"rule_id"})
-            rule_id = args.get("rule_id")
-            if not isinstance(rule_id, str) or not rule_id.strip():
-                raise _InvalidParams("rule_id must be a non-empty string")
-            rule = RULES.get(rule_id.strip().upper())
+            rule_id = _validate_bounded_str(args.get("rule_id"), field="rule_id", max_len=_MAX_RULE_LEN)
+            rule = RULES.get(rule_id.upper())
             if rule is None:
                 return _tool_result(
                     f"unknown rule '{clean_inline(rule_id)}'; call ctxproof_list_rules for IDs",
@@ -347,8 +384,8 @@ class McpServer:
             base = args.get("base")
             staged = args.get("staged", False)
             fmt = args.get("format", "json")
-            if base is not None and (not isinstance(base, str) or not base.strip()):
-                raise _InvalidParams("base must be a non-empty string")
+            if base is not None:
+                base = _validate_bounded_str(base, field="base", max_len=_MAX_BASE_LEN)
             if not isinstance(staged, bool):
                 raise _InvalidParams("staged must be a boolean")
             if base is not None and staged:
@@ -360,18 +397,21 @@ class McpServer:
                     self.root,
                     self.config,
                     staged=staged,
-                    base=base.strip() if isinstance(base, str) else None,
+                    base=base,
+                    policy=self.policy,
                 )
             except (GitError, ConfigError) as exc:
-                return _tool_result(f"scan failed: {clean_inline(exc)}", is_error=True)
+                return _tool_result(
+                    f"scan failed: {self._safe_error_text(exc)}", is_error=True
+                )
             return _tool_result(render(report, fmt))
         if name == "ctxproof_impact":
             args = _validate_arguments(arguments, {"base", "staged", "format"})
             base = args.get("base")
             staged = args.get("staged", False)
             fmt = args.get("format", "json")
-            if base is not None and (not isinstance(base, str) or not base.strip()):
-                raise _InvalidParams("base must be a non-empty string")
+            if base is not None:
+                base = _validate_bounded_str(base, field="base", max_len=_MAX_BASE_LEN)
             if not isinstance(staged, bool):
                 raise _InvalidParams("staged must be a boolean")
             if base is not None and staged:
@@ -382,7 +422,7 @@ class McpServer:
                 changes = collect_changes(
                     self.root,
                     staged=staged,
-                    base=base.strip() if isinstance(base, str) else None,
+                    base=base,
                     excludes=self.config.exclude,
                 )
                 changed = sorted(changes.paths())
@@ -393,7 +433,9 @@ class McpServer:
                     exclude=self.config.exclude,
                 )
             except GitError as exc:
-                return _tool_result(f"impact analysis failed: {clean_inline(exc)}", is_error=True)
+                return _tool_result(
+                    f"impact analysis failed: {self._safe_error_text(exc)}", is_error=True
+                )
             text = (
                 json.dumps(impact, indent=2, ensure_ascii=False) + "\n"
                 if fmt == "json"
@@ -403,34 +445,81 @@ class McpServer:
         if name == "ctxproof_evidence_status":
             args = _validate_arguments(arguments, {"path"})
             rel = args.get("path", ".ctxproof/evidence.json")
-            if not isinstance(rel, str) or not rel.strip():
-                raise _InvalidParams("path must be a non-empty string")
+            rel = _validate_bounded_str(rel, field="path", max_len=_MAX_PATH_LEN)
             try:
                 manifest = load_manifest(self.root, rel)
                 status = verify_manifest(
-                    self.root, manifest, manifest_path=normalize_manifest_path(rel)
+                    self.root,
+                    manifest,
+                    manifest_path=normalize_manifest_path(rel),
+                    trust_store=self.trust_store,
+                    require_signature=bool(self.policy and self.policy.require_signature),
+                    expected_policy_digest=(
+                        self.policy.policy_digest() if self.policy and self.policy.active else None
+                    ),
                 )
+                if self.policy and self.policy.active:
+                    pol_eval = evaluate_policy(self.policy, evidence_status=status)
+                    status["policy"] = pol_eval.to_dict()
             except EvidenceError as exc:
                 return _tool_result(
-                    f"evidence check failed: {clean_inline(exc)}", is_error=True
+                    f"evidence check failed: {self._safe_error_text(exc)}", is_error=True
                 )
             return _tool_result(json.dumps(status, indent=2, ensure_ascii=False) + "\n")
         raise _InvalidParams(f"unknown tool: {name}")  # pragma: no cover
 
 
-def serve_stdio(server: McpServer, stdin: IO[str], stdout: IO[str]) -> int:
-    """Serve newline-delimited JSON-RPC messages until ``stdin`` reaches EOF."""
+def _read_bounded_line(stdin: IO[str], limit: int) -> tuple[str | None, bool]:
+    """Read one line up to ``limit`` chars; returns (line, too_large)."""
 
-    for raw in stdin:
+    chunk = stdin.readline(limit + 1)
+    if chunk == "":
+        return None, False
+    if len(chunk) > limit and not chunk.endswith("\n"):
+        # Drain the rest of the oversized line without retaining it in memory.
+        while True:
+            discard = stdin.readline(65536)
+            if not discard or discard.endswith("\n"):
+                break
+        return "", True
+    return chunk, False
+
+
+def serve_stdio(
+    server: McpServer,
+    stdin: IO[str],
+    stdout: IO[str],
+    *,
+    max_message_bytes: int = MAX_MCP_MESSAGE_BYTES,
+) -> int:
+    """Serve bounded newline-delimited JSON-RPC messages until ``stdin`` reaches EOF."""
+
+    while True:
+        raw, too_large = _read_bounded_line(stdin, max_message_bytes)
+        if raw is None:
+            break
+        if too_large:
+            response: dict[str, Any] | None = _error_response(
+                None,
+                INVALID_REQUEST,
+                f"request exceeds {max_message_bytes} byte limit",
+            )
+            stdout.write(json.dumps(response, ensure_ascii=False, separators=(",", ":")) + "\n")
+            stdout.flush()
+            continue
+
         line = raw.strip()
         if not line:
             continue
         try:
-            message = json.loads(line)
-        except json.JSONDecodeError:
-            response: dict[str, Any] | None = _error_response(
-                None, PARSE_ERROR, "parse error: invalid JSON"
+            message = parse_json_bounded(
+                line,
+                max_bytes=max_message_bytes,
+                max_depth=DEFAULT_BUDGET.max_json_depth,
+                label="MCP JSON-RPC message",
             )
+        except ResourceLimitError as exc:
+            response = _error_response(None, PARSE_ERROR, str(exc))
         else:
             response = server.handle_message(message)
         if response is None:
@@ -440,8 +529,14 @@ def serve_stdio(server: McpServer, stdin: IO[str], stdout: IO[str]) -> int:
     return 0
 
 
-def run_server(root: Path, config: Config | None = None) -> int:
+def run_server(
+    root: Path,
+    config: Config | None = None,
+    *,
+    policy: TrustedPolicy | None = None,
+    trust_store: dict[str, object] | None = None,
+) -> int:
     """Run the stdio server on the process standard streams."""
 
-    server = McpServer(root, config)
+    server = McpServer(root, config, policy=policy, trust_store=trust_store)
     return serve_stdio(server, sys.stdin, sys.stdout)

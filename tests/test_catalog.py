@@ -17,7 +17,7 @@ from ctxproof.catalog import (
 
 class CatalogTests(unittest.TestCase):
     def test_every_rule_has_valid_metadata(self) -> None:
-        self.assertEqual(len(RULES), 25)
+        self.assertEqual(len(RULES), 29)
         for rule_id, rule in RULES.items():
             with self.subTest(rule=rule_id):
                 self.assertEqual(rule.id, rule_id)
@@ -45,6 +45,21 @@ class CatalogTests(unittest.TestCase):
                 rule = RULES[rule_id]
                 self.assertEqual(rule.severity, severity)
                 self.assertEqual(rule.category, category)
+
+    def test_rot_rules_are_registered(self) -> None:
+        self.assertEqual(CATEGORY_TITLES["rot"], "Context rot & stale state")
+        expected = {
+            "ROT001": ("warning", "rot", "high"),
+            "ROT002": ("warning", "rot", "high"),
+            "ROT003": ("info", "rot", "medium"),
+            "ROT004": ("warning", "rot", "medium"),
+        }
+        for rule_id, (severity, category, confidence) in expected.items():
+            with self.subTest(rule=rule_id):
+                rule = RULES[rule_id]
+                self.assertEqual(rule.severity, severity)
+                self.assertEqual(rule.category, category)
+                self.assertEqual(rule.confidence, confidence)
 
     def test_display_order_is_severity_then_id(self) -> None:
         ordered = rules_in_display_order()

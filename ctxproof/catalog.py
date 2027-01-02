@@ -14,6 +14,7 @@ CONFIDENCE_ORDER: dict[str, int] = {"low": 1, "medium": 2, "high": 3}
 CATEGORY_TITLES: dict[str, str] = {
     "security": "Security & secrets",
     "documentation": "Documentation & context",
+    "rot": "Context rot & stale state",
     "tests": "Tests",
     "hygiene": "Code hygiene",
     "syntax": "Python AST",
@@ -25,6 +26,7 @@ CATEGORY_TITLES: dict[str, str] = {
 _PREFIX_TO_CATEGORY: tuple[tuple[str, str], ...] = (
     ("REPO", "repository"),
     ("DOC", "documentation"),
+    ("ROT", "rot"),
     ("TST", "tests"),
     ("QLT", "hygiene"),
     ("AST", "syntax"),
@@ -263,6 +265,38 @@ _DEFS: tuple[RuleDef, ...] = (
         "Checks that the repository root has a README documenting the project.",
         "Add a root README.md explaining what the repository does and how to run it.",
         confidence="high",
+    ),
+    RuleDef(
+        "ROT001",
+        "Stale file path reference in docs or instructions",
+        "warning",
+        "Detects backticked or quoted repository-relative file paths in documentation or agent instructions that do not exist in the repository.",
+        "Update the referenced path to match the current repository layout or remove the stale reference.",
+        confidence="high",
+    ),
+    RuleDef(
+        "ROT002",
+        "Stale symbol or signature reference in context",
+        "warning",
+        "Detects removed or renamed symbol mentions and function call or signature arity mismatches in documentation or instructions.",
+        "Update the documentation or instruction reference to match the current symbol names and parameter signatures.",
+        confidence="high",
+    ),
+    RuleDef(
+        "ROT003",
+        "Version or script reference drift",
+        "info",
+        "Detects stale script references relative to package.json/Makefile or stale explicit version pins relative to pyproject.toml/__version__.",
+        "Synchronize documented scripts, commands, and version references with current manifests and package metadata.",
+        confidence="medium",
+    ),
+    RuleDef(
+        "ROT004",
+        "Contradictory tool or workflow directives",
+        "warning",
+        "Detects conflicting tool, package manager, test runner, or workflow directives across documentation and agent instructions.",
+        "Reconcile contradictory directives across documentation and agent instruction files so guidance is consistent.",
+        confidence="medium",
     ),
 )
 

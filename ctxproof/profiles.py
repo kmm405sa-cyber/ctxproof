@@ -51,11 +51,16 @@ _LIGHTWEIGHT_RULES = frozenset(
 )
 
 
+_ROT_RULES = frozenset({"ROT001", "ROT002", "ROT003", "ROT004"})
+
+
 def _ignoring(enabled: frozenset[str]) -> tuple[str, ...]:
     unknown = enabled - set(RULES)
     if unknown:  # pragma: no cover - development guard
         raise RuntimeError(f"profile references unknown rules: {sorted(unknown)}")
-    return tuple(sorted(rule_id for rule_id in RULES if rule_id not in enabled))
+    ignored = {rule_id for rule_id in RULES if rule_id not in enabled}
+    ignored.update(_ROT_RULES - enabled)
+    return tuple(sorted(ignored))
 
 
 PROFILES: dict[str, Profile] = {

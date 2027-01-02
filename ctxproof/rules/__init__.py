@@ -30,7 +30,7 @@ def make(
 
 
 def _registry() -> list[tuple[str, RuleFunc]]:
-    from . import documentation, hygiene, python_ast, risk, security, security_extra, tests
+    from . import documentation, hygiene, python_ast, risk, rot, security, security_extra, tests
 
     return [
         ("SP001", security.check_sp001),
@@ -58,6 +58,10 @@ def _registry() -> list[tuple[str, RuleFunc]]:
         ("DEP001", risk.check_dep001),
         ("DEP002", risk.check_dep002),
         ("REPO001", risk.check_repo001),
+        ("ROT001", rot.check_rot001),
+        ("ROT002", rot.check_rot002),
+        ("ROT003", rot.check_rot003),
+        ("ROT004", rot.check_rot004),
     ]
 
 

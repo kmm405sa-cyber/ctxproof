@@ -1,4 +1,4 @@
-# AI Coding Agent Integrations (CTXPROOF v2.2.0)
+# AI Coding Agent Integrations (CTXPROOF v2.3.0)
 
 Independent verification separates what an autonomous or interactive coding tool
 *reports* from what is deterministically true in the repository.
@@ -42,7 +42,7 @@ Exit codes across CLI gates are deterministic:
 
 ---
 
-## Read-Only MCP Server Capabilities (9 Tools)
+## Read-Only MCP Server Capabilities (14 Tools)
 
 Start CTXPROOF as a read-only stdio MCP server (`ctxproof mcp`):
 
@@ -50,11 +50,16 @@ Start CTXPROOF as a read-only stdio MCP server (`ctxproof mcp`):
 |---|---|---|
 | `ctxproof_check` | Run enabled rule checks across diff scope (`base`, `staged`, `format`) | No |
 | `ctxproof_verify_contract` | Verify `.ctxproof-contract.toml` claims passively (`run_checks=False`) | No |
+| `ctxproof_symbol_map` | Query indexed symbol definitions, signatures, and dependents | No |
+| `ctxproof_optimize_context` | Pack token-budgeted findings, diff hunks, and symbol signatures | No |
+| `ctxproof_context_rot` | Detect stale paths, removed symbols, and contradictory instructions | No |
+| `ctxproof_validate_instructions` | Audit CLAUDE.md, AGENTS.md, and agent rule files passively | No |
+| `ctxproof_verify_nl_claims` | Extract and passively verify claims from prose task summaries | No |
 | `ctxproof_impact` | Trace reverse import dependents, related tests, and docs | No |
 | `ctxproof_evidence_status` | Validate manifest digest, worktree state binding, and signatures | No |
 | `ctxproof_policy_status` | Validate external `--policy` compliance against repo config | No |
 | `ctxproof_sandbox_status` | Inspect host sandbox & resource-bounding backend availability | No |
-| `ctxproof_list_rules` | List all 25 catalog rules with severity and confidence | No |
+| `ctxproof_list_rules` | List all 29 catalog rules with severity and confidence | No |
 | `ctxproof_explain_rule` | Explain rule summary, limitations, and remediation | No |
 | `ctxproof_languages` | Return language analyzer capability levels and notes | No |
 
@@ -69,9 +74,10 @@ All ready-to-copy configs live under [`examples/agents/`](../examples/agents/).
 ### 1. Claude Code
 
 - MCP config: [`examples/agents/claude-mcp.json`](../examples/agents/claude-mcp.json)
+- Stop hook template: [`examples/agents/claude-hooks.json`](../examples/agents/claude-hooks.json)
 - Instruction template: [`examples/agents/CLAUDE.ctxproof.md`](../examples/agents/CLAUDE.ctxproof.md)
 
-Register the stdio MCP server in `.mcp.json` or Claude user config, and run `--non-interactive --format json` verification hooks before reporting completion.
+Register the stdio MCP server in `.mcp.json` or Claude user config, and install the loop-safe passive `Stop` hook (`ctxproof hook install-claude --dry-run` to preview, `--apply` to write `.claude/settings.local.json`) so unverified completion claims block cleanly before handoff.
 
 ### 2. OpenAI Codex
 

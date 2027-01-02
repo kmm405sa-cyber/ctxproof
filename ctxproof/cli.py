@@ -23,15 +23,20 @@ from .agent import (
 )
 from .archives import ArchiveSecurityError
 from .budgets import DEFAULT_BUDGET, ResourceLimitError
-from .catalog import RULES, SEVERITY_LABEL, rule_metadata, rules_in_display_order
+from .cache import VerificationCache, default_cache_dir
+from .catalog import RULES, SEVERITY_LABEL, SEVERITY_ORDER, rule_metadata, rules_in_display_order
 from .config import (
     CONFIG_FILENAME,
     DEFAULT_CONFIG_TEMPLATE,
     Config,
     ConfigError,
+    config_digest,
     load_config,
 )
+from .context_rot import detect_context_rot, render_context_rot
 from .depgraph import analyze_impact, build_graph, render_impact_text
+from .diff_format import ALLOWLISTED_FORMATTERS, render_diff_format, run_diff_format
+from .doc_repair import DocRepairError, apply_doc_repairs, plan_doc_repairs, render_doc_repair
 from .evidence import (
     DEFAULT_EVIDENCE_PATH,
     EvidenceError,
@@ -47,6 +52,7 @@ from .evidence import (
     write_manifest,
 )
 from .execsec import (
+    ExecutionPolicy,
     ExecutionSecurityError,
     detect_sandbox_backends,
     redact_secrets,
@@ -60,10 +66,19 @@ from .gitio import (
     head_commit,
     list_repo_files,
 )
-from .lang_parsers import tree_sitter_available
+from .hooks import HookError, evaluate_claude_stop_hook, install_claude_hook, read_claude_hook_stdin
+from .instructions import render_instructions_report, validate_instructions
+from .lang_parsers import tree_sitter_available, treesitter_status
 from .languages import LANGUAGES, capability_matrix
 from .mcp import run_server
 from .model import FAIL_THRESHOLDS, FORMAT_CHOICES, Report
+from .nl_claims import (
+    MAX_NL_INPUT_BYTES,
+    NLClaimError,
+    build_contract_dict_from_text,
+    render_nl_result,
+    verify_natural_language_claims,
+)
 from .policy import (
     PolicyError,
     TrustedPolicy,
@@ -73,7 +88,7 @@ from .policy import (
     load_policy,
     parse_policy,
 )
-from .profiles import ProfileError, get_profile, profile_names, resolve_fail_on
+from .profiles import ProfileError, get_profile, profile_names, resolve_fail_on, validate_fail_on
 from .render import render
 from .scanner import scan
 from .signing import (
@@ -90,7 +105,9 @@ from .signing import (
     write_detached_signature,
 )
 from .suppressions import DEFAULT_BASELINE_PATH, normalize_baseline_path, write_baseline
+from .symbol_map import build_symbol_map, query_symbol_map, render_symbol_map
 from .textsafe import clean_inline
+from .token_opt import optimize_context, render_optimized_context
 
 _DOMAIN_ERRORS = (
     GitError,
@@ -103,6 +120,9 @@ _DOMAIN_ERRORS = (
     ExecutionSecurityError,
     SigningError,
     ArchiveSecurityError,
+    DocRepairError,
+    HookError,
+    NLClaimError,
 )
 
 _EPILOG = """\
@@ -122,6 +142,14 @@ examples:
   ctxproof impact --base origin/main   find dependents, tests and docs affected
   ctxproof graph --format dot          export the import graph
   ctxproof agent verify --contract .ctxproof-contract.toml --run-checks
+  ctxproof agent verify --text "Updated README.md and added parse_cfg"
+  ctxproof map --symbol validate --format json
+  ctxproof context --budget 3000 --format markdown
+  ctxproof rot --repo --format json
+  ctxproof instructions check --format text
+  ctxproof docs repair --dry-run --format diff
+  ctxproof format --check --format diff
+  ctxproof hook install-claude --dry-run
   ctxproof evidence create --run-checks
   ctxproof evidence verify             check evidence integrity and state binding
   ctxproof evidence bundle -o .ctxproof/bundle.zip --contract .ctxproof-contract.toml
@@ -442,8 +470,21 @@ def build_parser() -> argparse.ArgumentParser:
     agent_verify.add_argument(
         "--contract",
         metavar="PATH",
-        default=".ctxproof-contract.toml",
-        help="contract file, relative to the repository root (default: .ctxproof-contract.toml)",
+        default=None,
+        help="contract file, relative to the repository root (default: .ctxproof-contract.toml unless --text/--message-file is set)",
+    )
+    nl_src = agent_verify.add_mutually_exclusive_group()
+    nl_src.add_argument(
+        "--text",
+        metavar="PROSE",
+        default=None,
+        help="natural-language summary or claim text to extract and verify passively",
+    )
+    nl_src.add_argument(
+        "--message-file",
+        metavar="PATH",
+        default=None,
+        help="file containing natural-language claims to extract and verify",
     )
     agent_verify.add_argument(
         "--run-checks",
@@ -458,7 +499,7 @@ def build_parser() -> argparse.ArgumentParser:
     agent_verify.add_argument(
         "--format",
         dest="format",
-        choices=("text", "json", "markdown"),
+        choices=("text", "json", "markdown", "toml"),
         default="text",
         help="output format (default: text)",
     )
@@ -472,6 +513,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_common_flags(agent_template)
     _add_output_arg(agent_template, "write the template to PATH instead of stdout")
+
+    agent_extract = agent_sub.add_parser(
+        "extract-contract",
+        help="extract structured claims from natural-language text into TOML or JSON",
+        description="Deterministically parse prose claims into a draft contract without executing code.",
+    )
+    _add_common_flags(agent_extract)
+    extract_src = agent_extract.add_mutually_exclusive_group(required=True)
+    extract_src.add_argument("--text", metavar="PROSE", default=None, help="natural-language text to parse")
+    extract_src.add_argument("--message-file", metavar="PATH", default=None, help="file with natural-language text")
+    agent_extract.add_argument("--task-id", default="nl-claims", metavar="ID", help="contract task ID (default: nl-claims)")
+    agent_extract.add_argument("--title", default="Natural language claims", metavar="TEXT", help="contract task title")
+    agent_extract.add_argument("--format", choices=("toml", "json"), default="toml", help="output format (default: toml)")
+    _add_output_arg(agent_extract, "write the extracted contract to PATH instead of stdout")
 
     evidence = sub.add_parser(
         "evidence",
@@ -789,6 +844,135 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_common_flags(completions)
     completions.add_argument("shell", choices=("bash", "zsh", "powershell"), help="target shell")
+
+    sym_map = sub.add_parser(
+        "map",
+        help="build and query the repository symbol map",
+        description="Index repository definitions, signatures, imports, and reverse dependents across languages.",
+    )
+    _add_common_flags(sym_map)
+    sym_map.add_argument("--symbol", metavar="QUERY", default=None, help="filter by symbol name, substring, or glob")
+    sym_map.add_argument("--path", metavar="QUERY", default=None, help="filter by repository path, prefix, or glob")
+    sym_map.add_argument("--limit", type=int, default=None, metavar="N", help="maximum symbol entries to emit")
+    sym_map.add_argument("--budget", type=int, default=None, metavar="TOKENS", help="token cap on returned entries")
+    sym_map.add_argument("--config", metavar="PATH", default=None, help=f"configuration file instead of {CONFIG_FILENAME}")
+    sym_map.add_argument("--no-cache", action="store_true", help="disable incremental symbol-map cache")
+    sym_map.add_argument("--format", choices=("text", "json", "markdown"), default="text", help="output format (default: text)")
+    _add_output_arg(sym_map)
+
+    ctx_opt = sub.add_parser(
+        "context",
+        aliases=["pack"],
+        help="optimize and pack verification context under a token budget",
+        description="Rank and pack findings, diff hunks, affected symbol signatures, and impact metadata within a token budget.",
+    )
+    _add_common_flags(ctx_opt)
+    _add_source_args(ctx_opt)
+    _add_config_profile_args(ctx_opt)
+    ctx_opt.add_argument("--budget", type=int, default=4000, metavar="TOKENS", help="deterministic token budget (default: 4000)")
+    ctx_opt.add_argument("--contract", metavar="PATH", default=None, help="optional repository-relative contract to include")
+    ctx_opt.add_argument("--include-bodies", action="store_true", help="include unchanged symbol bodies when budget permits")
+    ctx_opt.add_argument("--format", choices=("text", "markdown", "json"), default="text", help="output format (default: text)")
+    _add_output_arg(ctx_opt)
+
+    rot_cmd = sub.add_parser(
+        "rot",
+        help="detect stale docs, removed symbols, and contradictory instructions",
+        description="Scan changed or full repository documentation and instructions for context rot (ROT001-ROT004).",
+    )
+    _add_common_flags(rot_cmd)
+    _add_source_args(rot_cmd)
+    _add_config_profile_args(rot_cmd)
+    rot_cmd.add_argument("--repo", action="store_true", help="check all non-historical docs and instructions in repository")
+    rot_cmd.add_argument("--fail-on", choices=FAIL_THRESHOLDS, default=None, help="lowest severity causing exit code 1")
+    rot_cmd.add_argument("--format", choices=("text", "markdown", "json"), default="text", help="output format (default: text)")
+    _add_output_arg(rot_cmd)
+
+    instr_cmd = sub.add_parser(
+        "instructions",
+        help="validate AI agent instruction files (CLAUDE.md, AGENTS.md, rules)",
+        description="Audit instruction files for hardcoded secrets, dangerous bypasses, dead paths/flags, conflicts, and token bloat.",
+    )
+    _add_common_flags(instr_cmd)
+    instr_cmd.add_argument("action", nargs="?", choices=("check",), default="check", help="validation action (default: check)")
+    instr_cmd.add_argument("--config", metavar="PATH", default=None, help=f"configuration file instead of {CONFIG_FILENAME}")
+    instr_cmd.add_argument("--fail-on", choices=FAIL_THRESHOLDS, default="error", help="lowest severity causing exit code 1 (default: error)")
+    instr_cmd.add_argument("--max-tokens-warning", type=int, default=3000, metavar="TOKENS", help="per-file token warning threshold (default: 3000)")
+    instr_cmd.add_argument("--format", choices=("text", "markdown", "json"), default="text", help="output format (default: text)")
+    _add_output_arg(instr_cmd)
+
+    docs_cmd = sub.add_parser(
+        "docs",
+        help="documentation consistency and safe repair utilities",
+        description="Inspect or safely repair deterministic broken Markdown links and symbol renames.",
+    )
+    _add_common_flags(docs_cmd)
+    docs_sub = docs_cmd.add_subparsers(dest="docs_command", metavar="DOCS_COMMAND", required=True)
+    docs_repair = docs_sub.add_parser(
+        "repair",
+        help="preview or apply deterministic Markdown link and symbol rename repairs",
+        description="Defaults to read-only --dry-run preview; pass --apply to modify contained documentation files.",
+    )
+    _add_common_flags(docs_repair)
+    _add_source_args(docs_repair)
+    _add_config_profile_args(docs_repair)
+    docs_mode = docs_repair.add_mutually_exclusive_group()
+    docs_mode.add_argument("--dry-run", action="store_true", help="preview patch without writing files (default)")
+    docs_mode.add_argument("--apply", action="store_true", help="write deterministic high-confidence repairs inside repository")
+    docs_repair.add_argument("--format", choices=("text", "diff", "json", "markdown"), default="text", help="output format (default: text)")
+    _add_output_arg(docs_repair)
+
+    fmt_cmd = sub.add_parser(
+        "format",
+        help="check or apply formatting strictly scoped to changed diff lines",
+        description="Check or normalize whitespace/newlines on changed diff hunks (read-only --check by default).",
+    )
+    _add_common_flags(fmt_cmd)
+    _add_source_args(fmt_cmd)
+    _add_config_profile_args(fmt_cmd)
+    fmt_mode = fmt_cmd.add_mutually_exclusive_group()
+    fmt_mode.add_argument("--check", action="store_true", help="check changed lines without modifying files (default)")
+    fmt_mode.add_argument("--dry-run", action="store_true", help="alias for --check")
+    fmt_mode.add_argument("--apply", action="store_true", help="apply diff-scoped formatting changes to repository files")
+    fmt_cmd.add_argument("--tool", choices=ALLOWLISTED_FORMATTERS, default="builtin", help="formatter engine (default: builtin)")
+    fmt_cmd.add_argument("--allow-tools", action="store_true", help="explicitly permit invoking an external allowlisted formatter")
+    fmt_cmd.add_argument("--require-sandbox", action="store_true", help="require isolated sandbox when invoking external formatter")
+    fmt_cmd.add_argument("--format", choices=("text", "diff", "json", "markdown"), default="text", help="output format (default: text)")
+    _add_output_arg(fmt_cmd)
+
+    hook_cmd = sub.add_parser(
+        "hook",
+        help="coding agent lifecycle hooks (Claude Code Stop hook)",
+        description="Run or install loop-safe verification hooks for coding agents.",
+    )
+    _add_common_flags(hook_cmd)
+    hook_sub = hook_cmd.add_subparsers(dest="hook_command", metavar="HOOK_COMMAND", required=True)
+    hook_stop = hook_sub.add_parser(
+        "claude-stop",
+        help="evaluate Claude Code Stop hook JSON payload from stdin or --stdin-file",
+    )
+    _add_common_flags(hook_stop)
+    hook_stop.add_argument("--contract", metavar="PATH", default=None, help="optional repository-relative contract to verify passively")
+    hook_stop.add_argument("--policy", metavar="PATH", default=None, help="external trusted policy TOML file")
+    hook_stop.add_argument("--config", metavar="PATH", default=None, help=f"configuration file instead of {CONFIG_FILENAME}")
+    hook_stop.add_argument("--verify-message", action="store_true", help="extract and verify claims from last_assistant_message")
+    hook_stop.add_argument("--check-rot", action="store_true", help="include context rot check during Stop hook evaluation")
+    hook_stop.add_argument("--fail-on", choices=FAIL_THRESHOLDS, default="error", help="threshold that triggers block decision (default: error)")
+    hook_stop.add_argument("--max-blocks", type=int, default=2, metavar="N", help="maximum consecutive blocks when stop_hook_active is true (default: 2)")
+    hook_stop.add_argument("--stdin-file", metavar="PATH", default=None, help="read hook JSON payload from file instead of stdin")
+    hook_stop.add_argument("--format", choices=("json", "text"), default="json", help="output format (default: json for Claude Code protocol)")
+
+    hook_install = hook_sub.add_parser(
+        "install-claude",
+        help="preview or write Claude Code Stop hook settings snippet",
+    )
+    _add_common_flags(hook_install)
+    hook_mode = hook_install.add_mutually_exclusive_group()
+    hook_mode.add_argument("--dry-run", action="store_true", help="preview merged JSON settings without writing (default)")
+    hook_mode.add_argument("--apply", action="store_true", help="write merged hook settings inside repository")
+    hook_install.add_argument("--target", metavar="PATH", default=".claude/settings.local.json", help="repository-relative target settings file")
+    hook_install.add_argument("--command", dest="hook_exec_command", metavar="CMD", default="ctxproof hook claude-stop --verify-message", help="hook command string")
+    hook_install.add_argument("--format", choices=("text", "json"), default="text", help="output format (default: text)")
 
     return parser
 
@@ -1145,7 +1329,8 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
 
     backends = detect_sandbox_backends()
     signing_ok = crypto_available()
-    tree_sitter_ok = tree_sitter_available()
+    ts_status = treesitter_status()
+    tree_sitter_ok = bool(ts_status.get("runtime_available", False)) or tree_sitter_available()
     isolated_names = [name for name, cap in backends.items() if cap.available and cap.isolated]
 
     info: dict[str, object] = {
@@ -1162,6 +1347,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
             "extensions": sum(len(item.extensions) for item in LANGUAGES),
             "levels": dict(sorted(levels.items())),
             "tree_sitter_available": tree_sitter_ok,
+            "treesitter_status": ts_status,
             "capability_matrix": capability_matrix(),
         },
         "security": {
@@ -1318,12 +1504,62 @@ def _cmd_impact(args: argparse.Namespace) -> int:
     return failure if failure is not None else 0
 
 
+def _read_nl_text_input(text_arg: str | None, file_arg: str | None) -> str:
+    if text_arg is not None:
+        return text_arg
+    if file_arg is not None:
+        path = Path(file_arg).expanduser()
+        if not path.is_file():
+            raise NLClaimError(f"message file not found: {path}")
+        if path.stat().st_size > MAX_NL_INPUT_BYTES:
+            raise NLClaimError(f"message file exceeds {MAX_NL_INPUT_BYTES} byte limit")
+        return path.read_text(encoding="utf-8", errors="replace")
+    raise NLClaimError("provide --text or --message-file")
+
+
 def _cmd_agent_verify(args: argparse.Namespace) -> int:
     debug = _is_debug(args)
+    nl_text_arg = getattr(args, "text", None)
+    nl_file_arg = getattr(args, "message_file", None)
+    if nl_text_arg is not None or nl_file_arg is not None:
+        if getattr(args, "contract", None) is not None:
+            return _fail("--contract cannot be combined with --text or --message-file", debug=debug)
+        try:
+            root, config = _load_repo_and_config(args)
+            policy = _load_optional_policy(args, root)
+            raw_text = _read_nl_text_input(nl_text_arg, nl_file_arg)
+            exec_pol = ExecutionPolicy(
+                allow_execution=bool(args.run_checks),
+                require_sandbox=bool(getattr(args, "require_sandbox", False)),
+            )
+            nl_res = verify_natural_language_claims(
+                root,
+                raw_text,
+                config=config,
+                staged=args.staged,
+                base=args.base,
+                run_checks=bool(args.run_checks),
+                execution_policy=exec_pol,
+                policy=policy,
+            )
+        except OSError as exc:
+            return _fail(f"cannot read message input: {exc}", debug=debug)
+        except (ValueError, *_DOMAIN_ERRORS) as exc:
+            return _fail(exc, debug=debug)
+        output = render_nl_result(nl_res, args.format)
+        failure = _emit(output, args.output, fmt=args.format, label="nl verification report", debug=debug)
+        if failure is not None:
+            return failure
+        return 0 if nl_res.verdict == "verified" else 1
+
+    if args.format == "toml":
+        return _fail("--format toml requires --text or --message-file (or use 'agent extract-contract')", debug=debug)
+
     try:
         root, config = _load_repo_and_config(args)
         policy = _load_optional_policy(args, root)
-        contract = load_contract(_resolve_contract_path(root, args.contract))
+        contract_arg = args.contract or ".ctxproof-contract.toml"
+        contract = load_contract(_resolve_contract_path(root, contract_arg))
         report = scan(
             root,
             config,
@@ -1355,6 +1591,37 @@ def _cmd_agent_verify(args: argparse.Namespace) -> int:
 
 def _cmd_agent_template(args: argparse.Namespace) -> int:
     failure = _emit(CONTRACT_TEMPLATE, args.output, fmt="toml", label="contract template", debug=_is_debug(args))
+    return failure if failure is not None else 0
+
+
+def _cmd_agent_extract_contract(args: argparse.Namespace) -> int:
+    debug = _is_debug(args)
+    try:
+        raw_text = _read_nl_text_input(args.text, args.message_file)
+        contract_dict, extracted = build_contract_dict_from_text(
+            raw_text, task_id=args.task_id, title=args.title
+        )
+        if args.format == "json":
+            output = (
+                json.dumps(
+                    {
+                        "contract": contract_dict,
+                        "extracted": [item.to_dict() for item in extracted],
+                    },
+                    indent=2,
+                    ensure_ascii=False,
+                )
+                + "\n"
+            )
+        else:
+            from .nl_claims import _contract_dict_to_toml
+
+            output = _contract_dict_to_toml(contract_dict, extracted)
+    except OSError as exc:
+        return _fail(f"cannot read message input: {exc}", debug=debug)
+    except (ValueError, *_DOMAIN_ERRORS) as exc:
+        return _fail(exc, debug=debug)
+    failure = _emit(output, args.output, fmt=args.format, label="extracted contract", debug=debug)
     return failure if failure is not None else 0
 
 
@@ -1796,9 +2063,9 @@ def _cmd_policy_sign(args: argparse.Namespace) -> int:
 
 
 def _cmd_completions(args: argparse.Namespace) -> int:
-    cmds = "check scan rules explain init doctor baseline graph impact agent evidence policy mcp completions"
+    cmds = "check scan rules explain init doctor baseline graph impact map context pack rot instructions docs format hook agent evidence policy mcp completions"
     common_flags = "--debug --non-interactive --help"
-    agent_cmds = "verify template"
+    agent_cmds = "verify template extract-contract"
     evidence_cmds = "create verify keygen sign bundle verify-bundle"
     policy_cmds = "check sign"
     shell_cmds = "bash zsh powershell"
@@ -1887,6 +2154,255 @@ def _cmd_mcp(args: argparse.Namespace) -> int:
     return run_server(root, config, policy=policy, trust_store=trust_store)
 
 
+def _cmd_map(args: argparse.Namespace) -> int:
+    debug = _is_debug(args)
+    try:
+        root, config = _load_repo_and_config(args)
+        use_cache = not bool(getattr(args, "no_cache", False))
+        cache = (
+            VerificationCache(default_cache_dir(root), enabled=True, config_digest=config_digest(config))
+            if use_cache
+            else None
+        )
+        sym_map = build_symbol_map(root, config=config, cache=cache)
+        payload = query_symbol_map(
+            sym_map,
+            symbol=args.symbol,
+            path=args.path,
+            limit=args.limit,
+            max_tokens=args.budget,
+        )
+        output = render_symbol_map(payload, args.format)
+    except (ValueError, *_DOMAIN_ERRORS) as exc:
+        return _fail(exc, debug=debug)
+    failure = _emit(output, args.output, fmt=args.format, label="symbol map", debug=debug)
+    return failure if failure is not None else 0
+
+
+def _cmd_context(args: argparse.Namespace) -> int:
+    debug = _is_debug(args)
+    try:
+        root, config = _load_repo_and_config(args)
+        policy = _load_optional_policy(args, root)
+        changes = collect_changes(
+            root,
+            staged=args.staged,
+            base=args.base,
+            range_spec=args.range_spec,
+            excludes=config.exclude,
+        )
+        use_cache = not bool(getattr(args, "no_cache", False))
+        report = scan(
+            root,
+            config,
+            staged=args.staged,
+            base=args.base,
+            range_spec=args.range_spec,
+            policy=policy,
+            use_cache=use_cache,
+        )
+        opt = optimize_context(
+            root,
+            changes,
+            config=config,
+            budget_tokens=args.budget,
+            report=report,
+            contract_path=args.contract,
+            include_bodies=bool(args.include_bodies),
+            use_cache=use_cache,
+        )
+        output = render_optimized_context(opt, args.format)
+    except (ValueError, *_DOMAIN_ERRORS) as exc:
+        return _fail(exc, debug=debug)
+    failure = _emit(output, args.output, fmt=args.format, label="context bundle", debug=debug)
+    return failure if failure is not None else 0
+
+
+def _cmd_rot(args: argparse.Namespace) -> int:
+    debug = _is_debug(args)
+    if args.repo and (args.staged or args.base or args.range_spec):
+        return _fail("--repo cannot be combined with --staged, --base, or --range", debug=debug)
+    try:
+        root, config = _load_repo_and_config(args)
+        fail_on = resolve_fail_on(args.fail_on, config.fail_on, config.profile)
+        changes = (
+            None
+            if args.repo
+            else collect_changes(
+                root,
+                staged=args.staged,
+                base=args.base,
+                range_spec=args.range_spec,
+                excludes=config.exclude,
+            )
+        )
+        rep = detect_context_rot(root, changes=changes, config=config, full_repo=bool(args.repo))
+        output = render_context_rot(rep, args.format)
+    except (ValueError, *_DOMAIN_ERRORS) as exc:
+        return _fail(exc, debug=debug)
+    failure = _emit(output, args.output, fmt=args.format, label="context rot report", debug=debug)
+    if failure is not None:
+        return failure
+    if fail_on == "never":
+        return 0
+    threshold = SEVERITY_ORDER[fail_on]
+    return 1 if any(SEVERITY_ORDER.get(i.severity, 0) >= threshold for i in rep.issues) else 0
+
+
+def _cmd_instructions(args: argparse.Namespace) -> int:
+    debug = _is_debug(args)
+    try:
+        root, config = _load_repo_and_config(args)
+        validate_fail_on(args.fail_on)
+        rep = validate_instructions(
+            root,
+            config=config,
+            fail_on=args.fail_on,
+            max_tokens_warning=args.max_tokens_warning,
+        )
+        output = render_instructions_report(rep, args.format)
+    except (ValueError, *_DOMAIN_ERRORS) as exc:
+        return _fail(exc, debug=debug)
+    failure = _emit(output, args.output, fmt=args.format, label="instructions report", debug=debug)
+    if failure is not None:
+        return failure
+    return 1 if rep.result == "fail" else 0
+
+
+def _cmd_docs_repair(args: argparse.Namespace) -> int:
+    debug = _is_debug(args)
+    try:
+        root, config = _load_repo_and_config(args)
+        changes = collect_changes(
+            root,
+            staged=args.staged,
+            base=args.base,
+            range_spec=args.range_spec,
+            excludes=config.exclude,
+        )
+        plan = plan_doc_repairs(root, changes, config=config)
+        res = apply_doc_repairs(root, plan, apply=bool(args.apply))
+        output = render_doc_repair(res, args.format)
+    except (ValueError, *_DOMAIN_ERRORS) as exc:
+        return _fail(exc, debug=debug)
+    failure = _emit(output, args.output, fmt=args.format, label="documentation repair report", debug=debug)
+    return failure if failure is not None else 0
+
+
+def _cmd_format(args: argparse.Namespace) -> int:
+    debug = _is_debug(args)
+    try:
+        root, config = _load_repo_and_config(args)
+        policy = _load_optional_policy(args, root)
+        changes = collect_changes(
+            root,
+            staged=args.staged,
+            base=args.base,
+            range_spec=args.range_spec,
+            excludes=config.exclude,
+        )
+        exec_pol: ExecutionPolicy | None = None
+        if args.tool != "builtin":
+            allowed_exec = bool(args.allow_tools) and (
+                policy is None or not policy.active or policy.allow_execution
+            )
+            exec_pol = ExecutionPolicy(
+                allow_execution=allowed_exec,
+                require_sandbox=bool(args.require_sandbox),
+            )
+        res = run_diff_format(
+            root,
+            changes,
+            config=config,
+            tool=args.tool,
+            apply=bool(args.apply),
+            allow_tools=bool(args.allow_tools),
+            execution_policy=exec_pol,
+        )
+        output = render_diff_format(res, args.format)
+    except (ValueError, *_DOMAIN_ERRORS) as exc:
+        return _fail(exc, debug=debug)
+    failure = _emit(output, args.output, fmt=args.format, label="diff-format report", debug=debug)
+    if failure is not None:
+        return failure
+    return 0 if res.clean else 1
+
+
+def _cmd_hook_claude_stop(args: argparse.Namespace) -> int:
+    debug = _is_debug(args)
+    try:
+        if args.stdin_file:
+            p = Path(args.stdin_file).expanduser()
+            if not p.is_file():
+                raise HookError(f"hook payload file not found: {p}")
+            if p.stat().st_size > DEFAULT_BUDGET.max_config_bytes:
+                raise HookError(f"hook payload file exceeds {DEFAULT_BUDGET.max_config_bytes} byte limit")
+            payload: dict[str, object] | str = p.read_text(encoding="utf-8", errors="replace")
+        else:
+            payload = read_claude_hook_stdin()
+        root: Path | None = None
+        try:
+            root = find_repo_root(_resolve_start(args.directory))
+        except GitError:
+            root = None
+        config = load_config(root, args.config) if root is not None else Config()
+        policy = _load_optional_policy(args, root)
+        dec = evaluate_claude_stop_hook(
+            payload,
+            root=root,
+            config=config,
+            contract_path=args.contract,
+            policy=policy,
+            verify_message=bool(args.verify_message),
+            check_rot=bool(args.check_rot),
+            fail_on=args.fail_on,
+            max_blocks=args.max_blocks,
+        )
+    except OSError as exc:
+        return _fail(f"cannot read hook payload: {exc}", debug=debug)
+    except _DOMAIN_ERRORS as exc:
+        return _fail(exc, debug=debug)
+
+    if args.format == "json":
+        _write_stdout(json.dumps(dec.to_claude_json(), ensure_ascii=False) + "\n")
+    else:
+        lines = [
+            f"ctxproof claude-stop · decision={dec.decision}",
+            f"  findings={dec.findings_count} rot={dec.rot_count} blocked={dec.blocked_count}",
+        ]
+        if dec.reason:
+            lines.append(f"  reason: {dec.reason}")
+        _write_stdout("\n".join(lines) + "\n")
+    return dec.exit_code
+
+
+def _cmd_hook_install_claude(args: argparse.Namespace) -> int:
+    debug = _is_debug(args)
+    try:
+        root, _ = _load_repo_and_config(args)
+        info = install_claude_hook(
+            root,
+            apply=bool(args.apply),
+            target_rel=args.target,
+            command=args.hook_exec_command,
+        )
+    except _DOMAIN_ERRORS as exc:
+        return _fail(exc, debug=debug)
+
+    if args.format == "json":
+        _write_stdout(json.dumps(info, indent=2, ensure_ascii=False) + "\n")
+    else:
+        mode = "applied" if info["applied"] else "dry-run"
+        state = "already installed" if info["already_installed"] else ("updated" if info["applied"] else "preview")
+        _write_stdout(
+            f"ctxproof hook install-claude ({mode}: {state})\n"
+            f"  Target  {info['target']}\n"
+            + json.dumps(info["config"], indent=2, ensure_ascii=False)
+            + "\n"
+        )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point. Returns the process exit code."""
 
@@ -1918,6 +2434,8 @@ def main(argv: list[str] | None = None) -> int:
                 return _cmd_agent_verify(args)
             if args.agent_command == "template":
                 return _cmd_agent_template(args)
+            if args.agent_command == "extract-contract":
+                return _cmd_agent_extract_contract(args)
         if args.command == "evidence":
             if args.evidence_command == "create":
                 return _cmd_evidence_create(args)
@@ -1936,6 +2454,24 @@ def main(argv: list[str] | None = None) -> int:
                 return _cmd_policy_check(args)
             if args.policy_command == "sign":
                 return _cmd_policy_sign(args)
+        if args.command == "map":
+            return _cmd_map(args)
+        if args.command in ("context", "pack"):
+            return _cmd_context(args)
+        if args.command == "rot":
+            return _cmd_rot(args)
+        if args.command == "instructions":
+            return _cmd_instructions(args)
+        if args.command == "docs":
+            if args.docs_command == "repair":
+                return _cmd_docs_repair(args)
+        if args.command == "format":
+            return _cmd_format(args)
+        if args.command == "hook":
+            if args.hook_command == "claude-stop":
+                return _cmd_hook_claude_stop(args)
+            if args.hook_command == "install-claude":
+                return _cmd_hook_install_claude(args)
         if args.command == "completions":
             return _cmd_completions(args)
         if args.command == "mcp":

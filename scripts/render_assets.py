@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render high-resolution v2.2.0 dark-theme PNG assets for README and docs.
+"""Render high-resolution v2.3.0 dark-theme PNG assets for README and docs.
 
 Generates:
   - assets/banner.png
@@ -180,7 +180,7 @@ def render_banner(out_path: Path, fonts: Fonts) -> None:
     # Top badges
     bx, by = 64, 52
     for label, col, outl in (
-        ("v2.2.0", TEAL, BORDER_TEAL),
+        ("v2.3.0", TEAL, BORDER_TEAL),
         ("MIT", TEXT, BORDER),
         ("ZERO MANDATORY DEPS", TEXT, BORDER),
         ("OFFLINE FIRST", TEXT, BORDER),
@@ -205,16 +205,16 @@ def render_banner(out_path: Path, fonts: Fonts) -> None:
     draw.line([(70, 280), (74, 285), (81, 275)], fill=GREEN, width=2)
     draw.text((96, 266), "Trust the evidence, not the claim.", font=fonts.body_b, fill=GREEN)
 
-    # Two tidy rows of feature pills for exact v2.2.0 highlights
+    # Two tidy rows of feature pills for exact v2.3.0 highlights
     row1 = [
-        ("25 rules", BLUE),
-        ("16 syntax-aware lexers + Python AST", YELLOW),
-        ("7 verification states", INDIGO),
+        ("29 rules (incl. ROT001-004)", BLUE),
+        ("Symbol Map + Token Opt", YELLOW),
+        ("Tree-sitter + 16 lexers", INDIGO),
     ]
     row2 = [
-        ("Ed25519 bundles", TEAL),
-        ("9 MCP tools", PINK),
-        ("Sandbox & resource guards", GREEN),
+        ("14 MCP tools", PINK),
+        ("Claude Hook + NL Claims", TEAL),
+        ("Doc Repair + Diff Format", GREEN),
     ]
     px = 64
     for label, dot in row1:
@@ -228,7 +228,7 @@ def render_banner(out_path: Path, fonts: Fonts) -> None:
     draw.rounded_rectangle([tx, ty, tx + tw, ty + th], radius=16, fill=CARD_BG, outline=BORDER, width=2)
     draw.line([(tx, ty + 44), (tx + tw, ty + 44)], fill=BORDER, width=2)
     _draw_traffic_lights(draw, tx + 20, ty + 16)
-    draw.text((tx + tw - 155, ty + 14), "ctxproof v2.2.0", font=fonts.mono_sm, fill=MUTED)
+    draw.text((tx + tw - 155, ty + 14), "ctxproof v2.3.0", font=fonts.mono_sm, fill=MUTED)
 
     draw.text((tx + 24, ty + 64), "$ ctxproof agent verify --contract task.toml --run-checks", font=fonts.mono_sm, fill=TEXT)
 
@@ -283,7 +283,7 @@ def render_architecture(out_path: Path, fonts: Fonts) -> None:
         font=fonts.body,
         fill=MUTED,
     )
-    _draw_pill(draw, w - 220, 44, "ctxproof v2.2.0", fonts.mono_sm, text_color=TEAL, outline=BORDER_TEAL)
+    _draw_pill(draw, w - 220, 44, "ctxproof v2.3.0", fonts.mono_sm, text_color=TEAL, outline=BORDER_TEAL)
 
     # Column headers
     col_specs = [
@@ -327,8 +327,8 @@ def render_architecture(out_path: Path, fonts: Fonts) -> None:
         (
             "3",
             "Context & Rules",
-            "lang_parsers · astpy · 25 rules",
-            "Python AST (security, taint, AST001-004), 16 syntax-aware lexers, and 25 isolated deterministic rules.",
+            "treesitter · symbol_map · token_opt · 29 rules",
+            "Python AST, optional Tree-sitter CST, 16 lexers, symbol map, token packer & ROT001-004 rot detection.",
         ),
     ]
     py = 186
@@ -403,8 +403,8 @@ def render_architecture(out_path: Path, fonts: Fonts) -> None:
 
     draw.rounded_rectangle([1376, 648, 1744, 800], radius=12, fill=CARD_BG, outline=BORDER, width=2)
     draw.text((1396, 668), "Interfaces", font=fonts.body_b, fill=TEXT)
-    draw.text((1396, 706), "Bounded MCP server (9 read-only tools)", font=fonts.small, fill=MUTED)
-    draw.text((1396, 734), "GitHub Action · pre-commit · CycloneDX", font=fonts.small, fill=MUTED)
+    draw.text((1396, 706), "Bounded MCP server (14 read-only tools)", font=fonts.small, fill=MUTED)
+    draw.text((1396, 734), "Claude Stop Hook · Native binary · CycloneDX", font=fonts.small, fill=MUTED)
 
     # Bottom Guarantees Strip
     draw.rounded_rectangle([56, 830, w - 56, 898], radius=12, fill=CARD_BG, outline=BORDER, width=2)
@@ -447,7 +447,7 @@ def render_demo(out_path: Path, fonts: Fonts) -> None:
     y = my + 80
     draw.text((lx, y), "ctxproof", font=fonts.mono_lg, fill=CYAN)
     cw, _ = _text_size(draw, "ctxproof", fonts.mono_lg)
-    draw.text((lx + cw + 12, y + 1), "v2.2.0 · independent verification", font=fonts.mono, fill=MUTED)
+    draw.text((lx + cw + 12, y + 1), "v2.3.0 · independent verification", font=fonts.mono, fill=MUTED)
     y += 50
 
     for k, v in (
@@ -532,7 +532,7 @@ def render_demo(out_path: Path, fonts: Fonts) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Render v2.2.0 PNG visual assets for ctxproof.")
+    parser = argparse.ArgumentParser(description="Render v2.3.0 PNG visual assets for ctxproof.")
     parser.add_argument("--out-dir", default=str(ROOT / "assets"), help="Output directory for PNG assets.")
     args = parser.parse_args(argv)
 

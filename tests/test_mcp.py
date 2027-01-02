@@ -229,6 +229,11 @@ class McpToolTests(unittest.TestCase):
                 "ctxproof_verify_contract",
                 "ctxproof_sandbox_status",
                 "ctxproof_policy_status",
+                "ctxproof_symbol_map",
+                "ctxproof_optimize_context",
+                "ctxproof_context_rot",
+                "ctxproof_validate_instructions",
+                "ctxproof_verify_nl_claims",
             ],
         )
         for tool in tools:
@@ -663,7 +668,7 @@ class McpCliAndSubprocessTests(unittest.TestCase):
             responses = [json.loads(line) for line in lines]
             self.assertEqual([item["id"] for item in responses], [1, 2, 3, 4, 5, 6, 7])
             self.assertEqual(responses[0]["result"]["protocolVersion"], "2025-06-18")
-            self.assertEqual(len(responses[1]["result"]["tools"]), 9)
+            self.assertEqual(len(responses[1]["result"]["tools"]), 14)
             check_payload = json.loads(responses[3]["result"]["content"][0]["text"])
             self.assertEqual(check_payload["diff"]["mode"], "worktree")
             impact_payload = json.loads(responses[4]["result"]["content"][0]["text"])
@@ -672,6 +677,77 @@ class McpCliAndSubprocessTests(unittest.TestCase):
             self.assertFalse(sandbox_payload["default_execution_policy"]["allow_execution"])
             policy_payload = json.loads(responses[6]["result"]["content"][0]["text"])
             self.assertFalse(policy_payload["active"])
+
+
+class McpV23ToolsTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._repo = GitRepo(
+            {
+                "src/auth.py": "def verify_user(token: str) -> bool:\n    return bool(token)\n",
+                "docs/guide.md": "# Guide\n\nSee `src/missing_old.py`.\n",
+                "AGENTS.md": "# Instructions\n\nRun pytest cleanly.\n",
+            }
+        )
+        self.addCleanup(self._repo.cleanup)
+        self._repo.write("src/auth.py", "def verify_user(token: str) -> bool:\n    return len(token) > 3\n")
+        self.server = McpServer(self._repo.root)
+        self.server.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "id": 0,
+                "method": "initialize",
+                "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}},
+            }
+        )
+
+    def _call(self, cid: int, name: str, args: dict | None = None) -> dict:
+        return self.server.handle_message(_call(cid, name, args or {}))
+
+    def test_v23_tools_happy_paths_and_read_only_behavior(self) -> None:
+        sym_res = self._call(1, "ctxproof_symbol_map", {"symbol": "verify_user", "format": "json"})["result"]
+        self.assertFalse(sym_res["isError"])
+        sym_data = json.loads(sym_res["content"][0]["text"])
+        self.assertEqual(sym_data["returned_symbols"], 1)
+
+        opt_res = self._call(2, "ctxproof_optimize_context", {"budget": 1500, "format": "json"})["result"]
+        self.assertFalse(opt_res["isError"])
+        opt_data = json.loads(opt_res["content"][0]["text"])
+        self.assertEqual(opt_data["budget_tokens"], 1500)
+
+        rot_res = self._call(3, "ctxproof_context_rot", {"repo": True, "format": "json"})["result"]
+        self.assertFalse(rot_res["isError"])
+        rot_data = json.loads(rot_res["content"][0]["text"])
+        self.assertTrue(any(i["rule"] == "ROT001" for i in rot_data["issues"]))
+
+        ins_res = self._call(4, "ctxproof_validate_instructions", {"format": "json"})["result"]
+        self.assertFalse(ins_res["isError"])
+        ins_data = json.loads(ins_res["content"][0]["text"])
+        self.assertIn("AGENTS.md", ins_data["files_scanned"])
+
+        nl_res = self._call(
+            5,
+            "ctxproof_verify_nl_claims",
+            {"text": "Updated src/auth.py and improved readability cleanly.", "format": "json"},
+        )["result"]
+        self.assertFalse(nl_res["isError"])
+        nl_payload = json.loads(nl_res["content"][0]["text"])
+        nl_data = nl_payload["result"]
+        self.assertEqual(nl_data["verifiable_count"], 1)
+        self.assertEqual(nl_data["unverifiable_count"], 1)
+
+    def test_v23_tools_input_validation_bounds(self) -> None:
+        bad_calls = [
+            _call(10, "ctxproof_symbol_map", {"limit": 0}),
+            _call(11, "ctxproof_symbol_map", {"max_tokens": True}),
+            _call(12, "ctxproof_optimize_context", {"budget": 10}),
+            _call(13, "ctxproof_context_rot", {"repo": True, "base": "HEAD"}),
+            _call(14, "ctxproof_validate_instructions", {"max_tokens_warning": -5}),
+            _call(15, "ctxproof_verify_nl_claims", {"text": ""}),
+            _call(16, "ctxproof_verify_nl_claims", {"text": "ok\0bad"}),
+        ]
+        for req in bad_calls:
+            resp = self.server.handle_message(req)
+            self.assertEqual(resp["error"]["code"], INVALID_PARAMS, req)
 
 
 if __name__ == "__main__":

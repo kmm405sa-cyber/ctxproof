@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ctxproof v2.2.0 — Independent Verification Layer for Code Changes &amp; AI Agents</title>
-  <meta name="description" content="Offline-first, deterministic verification CLI and read-only MCP server with 25 rules, 16-language syntax-aware lexers, Python AST, task contracts, trusted policies, and signed evidence bundles.">
+  <title>ctxproof v2.3.0 — Independent Verification Layer for Code Changes &amp; AI Agents</title>
+  <meta name="description" content="Offline-first, deterministic verification CLI and 14-tool read-only MCP server with 29 rules, Tree-sitter AST &amp; 16-language lexers, symbol maps, token optimization, context rot detection, Claude Code Stop hooks, NL claims, and native binaries.">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -15,13 +15,13 @@
       <a class="brand" href="#overview">
         <span class="brand-mark" aria-hidden="true">&gt;_</span>
         <span>ctxproof</span>
-        <span class="version-pill">v2.2.0</span>
+        <span class="version-pill">v2.3.0</span>
       </a>
       <nav class="nav-links" aria-label="Primary navigation">
         <a href="#overview">Overview</a>
         <a href="#quickstart">Quick Start</a>
         <a href="#architecture">Architecture</a>
-        <a href="#rules-matrix">25 Rules &amp; Languages</a>
+        <a href="#rules-matrix">29 Rules &amp; Languages</a>
         <a href="#contracts-evidence">Contracts &amp; Bundles</a>
         <a href="#trusted-policies">Trusted Policies</a>
         <a href="#mcp">MCP</a>
@@ -46,15 +46,15 @@
             packages state-bound, optionally Ed25519-signed evidence bundles.
           </p>
           <div class="pill-row">
-            <span class="pill"><strong>25</strong> deterministic rules</span>
-            <span class="pill"><strong>Python AST</strong> + <strong>16</strong> parser matrix langs</span>
-            <span class="pill"><strong>15</strong> contract claim kinds</span>
-            <span class="pill"><strong>6</strong> report formats</span>
+            <span class="pill"><strong>29</strong> deterministic rules</span>
+            <span class="pill"><strong>Tree-sitter</strong> + Symbol Map</span>
+            <span class="pill"><strong>Token Opt</strong> + Context Rot</span>
+            <span class="pill"><strong>14</strong> MCP tools</span>
             <span class="pill"><strong>0</strong> network calls</span>
           </div>
           <div class="hero-actions">
             <a class="btn btn-primary" href="#quickstart">Install &amp; Run Locally</a>
-            <a class="btn" href="#rules-matrix">Explore 25 Rules</a>
+            <a class="btn" href="#rules-matrix">Explore 29 Rules</a>
             <a class="btn" href="../REPORT.md">Engineering Report</a>
           </div>
         </div>
@@ -66,10 +66,10 @@
               <span class="dot dot-amber"></span>
               <span class="dot dot-green"></span>
             </div>
-            <span>ctxproof v2.2.0 &mdash; local git repository</span>
+            <span>ctxproof v2.3.0 &mdash; local git repository</span>
           </div>
           <div class="terminal-body"><span class="t-dim">$</span> <span class="t-bold">ctxproof check</span>
-<span class="t-cyan">ctxproof</span> <span class="t-dim">v2.2.0 &middot; independent verification</span>
+<span class="t-cyan">ctxproof</span> <span class="t-dim">v2.3.0 &middot; independent verification</span>
 
   <span class="t-dim">Repository</span> demo
   <span class="t-dim">Diff</span>       working tree vs HEAD
@@ -303,11 +303,11 @@ ctxproof doctor --sandbox</code></pre>
       </div>
     </section>
 
-    <!-- 4. 25 RULES & LANGUAGE MATRIX -->
+    <!-- 4. 29 RULES & LANGUAGE MATRIX -->
     <section id="rules-matrix" class="section">
       <div class="container">
         <div class="section-head">
-          <div class="section-kicker">25 Rules &amp; Language Matrix</div>
+          <div class="section-kicker">29 Rules &amp; Language Matrix</div>
           <h2>Complete rule catalog and honest language capabilities</h2>
           <p class="section-desc">
             Every rule is defined in <code>ctxproof/catalog.py</code> with explicit severity and confidence.
@@ -316,7 +316,7 @@ ctxproof doctor --sandbox</code></pre>
           </p>
         </div>
 
-        <h3 class="mb-12">Rule Catalog (25 Rules across 8 Categories)</h3>
+        <h3 class="mb-12">Rule Catalog (29 Rules across 9 Categories)</h3>
         <div class="table-wrap">
           <table>
             <thead>
@@ -496,6 +496,34 @@ ctxproof doctor --sandbox</code></pre>
                 <td>medium</td>
                 <td>dependencies</td>
                 <td>Newly added unpinned wildcards (<code>*</code>, <code>latest</code>), plain HTTP package/index URLs, or unpinned <code>git+https://</code> / <code>git+ssh://</code> dependencies (signal only, not CVE data).</td>
+              </tr>
+              <tr>
+                <td class="rule-id">ROT001</td>
+                <td><span class="badge badge-warning">warning</span></td>
+                <td>high</td>
+                <td>rot</td>
+                <td>Stale repository file path reference in docs or agent instructions that no longer exists.</td>
+              </tr>
+              <tr>
+                <td class="rule-id">ROT002</td>
+                <td><span class="badge badge-warning">warning</span></td>
+                <td>high</td>
+                <td>rot</td>
+                <td>Removed/renamed symbol mention or function call arity mismatch in docs or instructions.</td>
+              </tr>
+              <tr>
+                <td class="rule-id">ROT003</td>
+                <td><span class="badge badge-info">info</span></td>
+                <td>medium</td>
+                <td>rot</td>
+                <td>Removed manifest script reference (<code>package.json</code> / <code>Makefile</code>) or version pin drift.</td>
+              </tr>
+              <tr>
+                <td class="rule-id">ROT004</td>
+                <td><span class="badge badge-warning">warning</span></td>
+                <td>medium</td>
+                <td>rot</td>
+                <td>Contradictory tool, runner, or package-manager directives across instruction files.</td>
               </tr>
               <tr>
                 <td class="rule-id">REPO001</td>
@@ -743,15 +771,20 @@ ctxproof policy sign --policy /etc/ctxproof/release-gate.toml --key ~/.config/ct
           </div>
 
           <div class="card">
-            <h3>9 Read-Only MCP Tools</h3>
+            <h3>14 Read-Only MCP Tools</h3>
             <ul class="clean-list">
               <li><code>ctxproof_check</code> &mdash; deterministic scan report in <code>json</code>, <code>markdown</code>, or <code>text</code>.</li>
               <li><code>ctxproof_verify_contract</code> &mdash; passive contract verification (<code>run_checks=False</code>) with policy checks.</li>
+              <li><code>ctxproof_symbol_map</code> &mdash; cached multi-language repository symbol index and dependents.</li>
+              <li><code>ctxproof_optimize_context</code> &mdash; budget-packed findings, diff hunks, and symbol signatures.</li>
+              <li><code>ctxproof_context_rot</code> &mdash; stale paths, removed symbols, script drift, and contradictions.</li>
+              <li><code>ctxproof_validate_instructions</code> &mdash; audit agent instruction files for secrets, bypasses, and stale paths.</li>
+              <li><code>ctxproof_verify_nl_claims</code> &mdash; passive verification for natural-language completion summaries.</li>
               <li><code>ctxproof_impact</code> &mdash; reverse-import dependents, matching tests, and affected docs.</li>
               <li><code>ctxproof_evidence_status</code> &mdash; manifest integrity, signature authenticity, freshness, and state binding.</li>
               <li><code>ctxproof_policy_status</code> &mdash; validate external operator policy against repository config.</li>
               <li><code>ctxproof_sandbox_status</code> &mdash; inspect detected sandbox backends and execution defaults.</li>
-              <li><code>ctxproof_list_rules</code> &mdash; full catalog metadata across all 25 rules.</li>
+              <li><code>ctxproof_list_rules</code> &mdash; full catalog metadata across all 29 rules.</li>
               <li><code>ctxproof_explain_rule</code> &mdash; summary, confidence, category, and remediation for one rule ID.</li>
               <li><code>ctxproof_languages</code> &mdash; honest per-language analysis capability matrix.</li>
             </ul>
@@ -858,7 +891,7 @@ ctxproof policy sign --policy /etc/ctxproof/release-gate.toml --key ~/.config/ct
   <footer class="site-footer">
     <div class="container footer-grid">
       <div>
-        <p class="footer-title">ctxproof v2.2.0</p>
+        <p class="footer-title">ctxproof v2.3.0</p>
         <p class="mt-12">
           Independent offline verification layer for code changes and AI-agent work.
           Published by Riv0Labs under the MIT License.

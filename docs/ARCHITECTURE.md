@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes the `ctxproof` v2.2.0 architecture on `release/v2.2.0`. It distinguishes explicitly between controls implemented and verified in the current working tree (Stage A and Stage B) and Stage C targets tracked in [BASELINE_AUDIT_2_2.md](engineering/BASELINE_AUDIT_2_2.md) and [SECURITY_AUDIT_2_2.md](SECURITY_AUDIT_2_2.md).
+This document describes the `ctxproof` v2.3.0 architecture on `release/v2.3.0`. It documents implemented modules, bounded pipelines, opt-in write guards, and honest capability reporting across the codebase.
 
 ![ctxproof architecture: git diff inputs, bounded context and rules pipeline, trusted policies, agent claims, signed evidence manifests, risk assessment, and report outputs](../assets/architecture.png)
 
@@ -17,12 +17,12 @@ This document describes the `ctxproof` v2.2.0 architecture on `release/v2.2.0`. 
 
 | Module | Responsibility & v2.2.0 Status |
 |---|---|
-| `ctxproof/__init__.py` | Package version metadata (reads `2.1.0` on branch pending final v2.2.0 release bump) |
-| [ctxproof/cli.py](../ctxproof/cli.py) | Argument parser, command dispatch (`check`, `policy`, `agent`, `evidence`, `mcp`, `completions`), exit codes `0`/`1`/`2` |
+| `ctxproof/__init__.py` | Package version metadata (`2.3.0`) |
+| [ctxproof/cli.py](../ctxproof/cli.py) | Argument parser, command dispatch (`check`, `map`, `context`, `rot`, `instructions`, `docs`, `format`, `hook`, `policy`, `agent`, `evidence`, `mcp`, `completions`), exit codes `0`/`1`/`2` |
 | [ctxproof/config.py](../ctxproof/config.py) | Strict schema 1/2 TOML config, profiles, suppressions, digest, and environment precedence |
 | [ctxproof/profiles.py](../ctxproof/profiles.py) | Named rule subsets (`default`, `strict`, `security`, `lightweight`) and threshold resolution |
 | [ctxproof/policy.py](../ctxproof/policy.py) | External trusted operator policy engine (`--policy PATH`), `extends` inheritance with non-weakening conflict rejection (`_merge_policies`), package/source allowlists/blocklists, and detached Ed25519 policy signature verification |
-| [ctxproof/catalog.py](../ctxproof/catalog.py) | Single source of truth for all **25 rules** (`SP001`–`REPO001`, adding `AST003`, `AST004`, `TST004`), severity, category, confidence, summary, and fix |
+| [ctxproof/catalog.py](../ctxproof/catalog.py) | Single source of truth for all **29 rules** (`SP001`–`REPO001`, adding `ROT001`–`ROT004`), severity, category, confidence, summary, and fix |
 | [ctxproof/budgets.py](../ctxproof/budgets.py) | Centralized `ResourceBudget`, iterative JSON depth / XXE-blocked XML parsers, `coverage_complete` tracking |
 | [ctxproof/paths.py](../ctxproof/paths.py) | Traversal guards, `O_NOFOLLOW`/`S_ISREG` TOCTOU checks, UNC/DOS device/junction guards, case/Unicode NFC collision checks |
 | [ctxproof/textsafe.py](../ctxproof/textsafe.py) | Terminal/markup-safe single-line normalization (`clean_inline`) |
@@ -34,8 +34,17 @@ This document describes the `ctxproof` v2.2.0 architecture on `release/v2.2.0`. 
 | [ctxproof/assessment.py](../ctxproof/assessment.py) | Multi-dimension risk methodology (`ctxproof-risk-v1`) |
 | [ctxproof/scanner.py](../ctxproof/scanner.py) | Scan orchestration, baseline exclusion, per-rule error isolation (`rules_failed`), sensitive-path flagging, policy & suppressions |
 | [ctxproof/suppressions.py](../ctxproof/suppressions.py) | Baseline load/write and config/baseline suppression application |
-| [ctxproof/rules/](../ctxproof/rules/__init__.py) | 25 deterministic rules across 7 modules (`security`, `security_extra`, `documentation`, `tests`, `python_ast`, `hygiene`, `risk`) |
+| [ctxproof/rules/](../ctxproof/rules/__init__.py) | 29 deterministic rules across 8 modules (`security`, `security_extra`, `documentation`, `rot`, `tests`, `python_ast`, `hygiene`, `risk`) |
 | [ctxproof/astpy.py](../ctxproof/astpy.py) | Python `ast` engine: security hits with alias resolution, signatures, API compatibility, imports, mutable defaults, intraprocedural taint (`python_dataflow_hits`), silent exception handlers, unreachable statements, weak test assertions |
+| [ctxproof/treesitter_engine.py](../ctxproof/treesitter_engine.py) | Optional multi-language Tree-sitter CST discovery & bounded traversal adapters (`ctxproof[parsers]`) across 14 language packages with deterministic fallback |
+| [ctxproof/symbol_map.py](../ctxproof/symbol_map.py) | Cached multi-language Repository Symbol Map (`ctxproof map`), qualified names, signatures, imports, reverse dependents, and token-bounded queries |
+| [ctxproof/token_opt.py](../ctxproof/token_opt.py) | Deterministic Token Optimization Engine (`ctxproof context` / `pack`) ranking findings, hunks, symbols, impact, docs, and contract status under budget |
+| [ctxproof/context_rot.py](../ctxproof/context_rot.py) | Context rot engine (`ctxproof rot` & `ROT001`–`ROT004`) flagging stale paths, removed symbols, arity mismatches, script/version drift, and contradictory directives |
+| [ctxproof/instructions.py](../ctxproof/instructions.py) | Agent Instructions Validator (`ctxproof instructions`) scanning `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.cursorrules`, and `.claude/settings*.json` (`INS001`–`INS006`) |
+| [ctxproof/hooks.py](../ctxproof/hooks.py) | Loop-safe passive Claude Code `Stop` hook evaluator and snippet installer (`ctxproof hook claude-stop` / `install-claude`) |
+| [ctxproof/nl_claims.py](../ctxproof/nl_claims.py) | Offline deterministic natural-language claim extractor & verifier (`agent verify --text`, `agent extract-contract`) marking subjective claims `UNVERIFIABLE` |
+| [ctxproof/doc_repair.py](../ctxproof/doc_repair.py) | Preview-first (`--dry-run` / opt-in `--apply`) Markdown broken-link and 1-to-1 symbol rename repair (`ctxproof docs repair`) |
+| [ctxproof/diff_format.py](../ctxproof/diff_format.py) | Diff-scoped formatting engine (`ctxproof format`) normalizing changed lines only (`builtin` offline mode + policy-gated `--allow-tools`) |
 | [ctxproof/lang_parsers.py](../ctxproof/lang_parsers.py) | Zero-dependency lexical tokenizers (`MAX_LEXER_CHARS = 512_000`) for 16 language identifiers, comment/string masking preserving line numbers, declaration/import/API extraction, empty catch & tautological assertion detection, optional `tree_sitter` probe |
 | [ctxproof/analyzers.py](../ctxproof/analyzers.py), [ctxproof/languages.py](../ctxproof/languages.py) | Language capability registry and multi-tier analyzer dispatch (`ast-aware`, `syntax-aware`, `text-based`, `documentation-links`, `unsupported`) |
 | [ctxproof/depgraph.py](../ctxproof/depgraph.py) | Bounded deterministic import graph, reverse-import impact analysis, and DOT/JSON export |
@@ -45,7 +54,7 @@ This document describes the `ctxproof` v2.2.0 architecture on `release/v2.2.0`. 
 | [ctxproof/signing.py](../ctxproof/signing.py) | Optional Ed25519 keygen, manifest & policy signing/verification, strict canonical JSON (`allow_nan=False`), full SPKI key fingerprints, trust stores, rotation, revocation |
 | [ctxproof/archives.py](../ctxproof/archives.py) | Safe `.zip` archive validation/extraction (zip-slip, symlinks, duplicates, streaming size & ratio bomb guards) and `ctxproof-bundle-v1` offline verification bundles |
 | [ctxproof/evidence.py](../ctxproof/evidence.py) | Evidence schema 2 state binding (`tree`, `submodules`, `reproducible_digest`, nonces), contradictory block checks, v1/v2 verification, bundle export/verify wrappers |
-| [ctxproof/mcp.py](../ctxproof/mcp.py) | Hardened read-only MCP stdio server (6 active tools; Stage C target expands to 9 read-only tools) |
+| [ctxproof/mcp.py](../ctxproof/mcp.py) | Hardened read-only MCP stdio server serving **14 read-only tools** |
 | [ctxproof/render.py](../ctxproof/render.py) | Text, JSON, Markdown, SARIF 2.1.0, HTML, and JUnit XML renderers |
 | [ctxproof/mdlinks.py](../ctxproof/mdlinks.py) | Markdown link extraction outside code fences/spans and relative resolution |
 
@@ -115,12 +124,12 @@ This document describes the `ctxproof` v2.2.0 architecture on `release/v2.2.0`. 
 
 ### Read-only MCP server boundary (`mcp.py`)
 
-- **Implemented in [mcp.py](../ctxproof/mcp.py):** Bounded newline-delimited JSON-RPC 2.0 over stdio (`1 MiB` line limit, JSON depth `64`, string length/control-char bounds, `notifications/cancelled`, secret redaction across tool/JSON-RPC errors, optional `--policy` / `--trust-store`), serving **9 read-only tools** (`ctxproof_check`, `ctxproof_verify_contract`, `ctxproof_impact`, `ctxproof_evidence_status`, `ctxproof_policy_status`, `ctxproof_sandbox_status`, `ctxproof_list_rules`, `ctxproof_explain_rule`, `ctxproof_languages`), all marking `readOnlyHint: true`, `destructiveHint: false`, `additionalProperties: false`, zero file writes, and zero command execution.
+- **Implemented in [mcp.py](../ctxproof/mcp.py):** Bounded newline-delimited JSON-RPC 2.0 over stdio (`1 MiB` line limit, JSON depth `64`, string length/control-char bounds, `notifications/cancelled`, secret redaction across tool/JSON-RPC errors, optional `--policy` / `--trust-store`), serving **14 read-only tools** (`ctxproof_check`, `ctxproof_verify_contract`, `ctxproof_symbol_map`, `ctxproof_optimize_context`, `ctxproof_context_rot`, `ctxproof_validate_instructions`, `ctxproof_verify_nl_claims`, `ctxproof_impact`, `ctxproof_evidence_status`, `ctxproof_policy_status`, `ctxproof_sandbox_status`, `ctxproof_list_rules`, `ctxproof_explain_rule`, `ctxproof_languages`), all marking `readOnlyHint: true`, `destructiveHint: false`, `additionalProperties: false`, zero file writes, and zero command execution.
 
 ## Output invariants & determinism
 
 - Every renderer consumes the same `Report`; none recomputes rule logic.
-- `clean_inline` strips C0/C1, format (`Cf`), and surrogate (`Cs`) characters; Markdown escapes HTML/table pipes (`_md_table_code`); HTML escapes all dynamic values with no scripts/external resources; JUnit uses `ElementTree` with XML-invalid characters stripped; SARIF quotes artifact URIs and embeds all 25 catalog descriptors.
+- `clean_inline` strips C0/C1, format (`Cf`), and surrogate (`Cs`) characters; Markdown escapes HTML/table pipes (`_md_table_code`); HTML escapes all dynamic values with no scripts/external resources; JUnit uses `ElementTree` with XML-invalid characters stripped; SARIF quotes artifact URIs and embeds all 29 catalog descriptors.
 - Ordering is deterministic across rules, findings, graph nodes/edges, canonical JSON (`allow_nan=False`), baselines, and `ctxproof-bundle-v1` zip timestamps.
 
 ## Extension points & roadmap references

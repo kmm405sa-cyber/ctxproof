@@ -27,6 +27,7 @@ from .agent import (
 from .budgets import DEFAULT_BUDGET, ResourceLimitError, parse_json_bounded
 from .catalog import RULES, rules_in_display_order
 from .config import Config, ConfigError
+from .context_rot import detect_context_rot, render_context_rot
 from .depgraph import analyze_impact, render_impact_text
 from .evidence import (
     EvidenceError,
@@ -41,7 +42,9 @@ from .execsec import (
     secret_values_from_env,
 )
 from .gitio import GitError, collect_changes, list_repo_files
+from .instructions import render_instructions_report, validate_instructions
 from .languages import capability_matrix
+from .nl_claims import NLClaimError, render_nl_result, verify_natural_language_claims
 from .paths import repo_path
 from .policy import (
     PolicyError,
@@ -55,7 +58,9 @@ from .policy import (
 from .render import _md_text, render
 from .scanner import scan
 from .signing import SigningError
+from .symbol_map import build_symbol_map, query_symbol_map, render_symbol_map
 from .textsafe import clean_inline
+from .token_opt import optimize_context, render_optimized_context
 
 SUPPORTED_PROTOCOL_VERSIONS: tuple[str, ...] = ("2025-06-18", "2025-03-26", "2024-11-05")
 LATEST_PROTOCOL_VERSION = SUPPORTED_PROTOCOL_VERSIONS[0]
@@ -71,16 +76,20 @@ MAX_MCP_MESSAGE_BYTES = DEFAULT_BUDGET.max_mcp_message_bytes
 _MAX_BASE_LEN = 256
 _MAX_RULE_LEN = 32
 _MAX_PATH_LEN = 512
+_MAX_SYMBOL_LEN = 256
+_MAX_NL_TEXT_LEN = 32_768
 
 _INSTRUCTIONS = (
     "ctxproof is an offline, read-only verification layer for code changes. "
-    "Use ctxproof_check to verify the current change, ctxproof_verify_contract to "
-    "passively verify an agent contract, ctxproof_list_rules and "
-    "ctxproof_explain_rule to understand rules, ctxproof_impact to see affected "
-    "dependents, ctxproof_evidence_status to inspect an evidence manifest, "
+    "Use ctxproof_check to verify the current change, ctxproof_optimize_context to pack "
+    "token-bounded high-signal context, ctxproof_symbol_map to inspect repository symbols, "
+    "ctxproof_context_rot and ctxproof_validate_instructions to catch stale docs/instructions, "
+    "ctxproof_verify_contract and ctxproof_verify_nl_claims to passively verify claims, "
+    "ctxproof_list_rules and ctxproof_explain_rule to understand rules, ctxproof_impact to see "
+    "affected dependents, ctxproof_evidence_status to inspect an evidence manifest, "
     "ctxproof_sandbox_status to inspect execution sandbox capabilities, and "
     "ctxproof_policy_status to inspect external trusted policy compliance. "
-    "All tools are read-only and never execute repository code."
+    "All tools are read-only and never execute repository code or modify files."
 )
 
 _TOOL_DEFINITIONS: tuple[dict[str, Any], ...] = (
@@ -281,6 +290,192 @@ _TOOL_DEFINITIONS: tuple[dict[str, Any], ...] = (
         },
         "annotations": {
             "title": "Policy status",
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+    },
+    {
+        "name": "ctxproof_symbol_map",
+        "description": (
+            "Query the cached multi-language repository symbol index (definitions, signatures, "
+            "imports, reverse dependents). Read-only; obeys resource budgets."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "symbol": {
+                    "type": "string",
+                    "description": "Filter by exact symbol, substring, or glob pattern (optional).",
+                },
+                "path": {
+                    "type": "string",
+                    "description": "Filter by repository-relative file path, prefix, or glob (optional).",
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": "Maximum number of symbol entries to return (1-1000, optional).",
+                },
+                "max_tokens": {
+                    "type": "integer",
+                    "description": "Token cap on returned symbol entries (1-500000, optional).",
+                },
+                "format": {
+                    "type": "string",
+                    "enum": ["json", "markdown", "text"],
+                    "description": "Output format (default: json).",
+                },
+            },
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "title": "Repository symbol map",
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+    },
+    {
+        "name": "ctxproof_optimize_context",
+        "description": (
+            "Pack high-signal findings, changed diff hunks, affected symbol signatures, "
+            "and impact metadata within a strict deterministic token budget. Read-only."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "base": {
+                    "type": "string",
+                    "description": "Git ref to diff against from merge-base (optional).",
+                },
+                "staged": {
+                    "type": "boolean",
+                    "description": "Inspect staged changes only (optional; cannot combine with base).",
+                },
+                "budget": {
+                    "type": "integer",
+                    "description": "Deterministic token budget (64-500000, default: 4000).",
+                },
+                "include_bodies": {
+                    "type": "boolean",
+                    "description": "Include symbol bodies when room permits (default: false).",
+                },
+                "format": {
+                    "type": "string",
+                    "enum": ["json", "markdown", "text"],
+                    "description": "Output format (default: json).",
+                },
+            },
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "title": "Optimize context",
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+    },
+    {
+        "name": "ctxproof_context_rot",
+        "description": (
+            "Detect stale file paths, removed symbols, signature mismatches, script/version drift, "
+            "and contradictory directives in docs and agent instructions. Read-only."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "repo": {
+                    "type": "boolean",
+                    "description": "Scan the entire repository instead of diff scope only (default: false).",
+                },
+                "base": {
+                    "type": "string",
+                    "description": "Git ref to diff against when repo is false (optional).",
+                },
+                "staged": {
+                    "type": "boolean",
+                    "description": "Inspect staged changes when repo is false (optional).",
+                },
+                "format": {
+                    "type": "string",
+                    "enum": ["json", "markdown", "text"],
+                    "description": "Output format (default: json).",
+                },
+            },
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "title": "Detect context rot",
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+    },
+    {
+        "name": "ctxproof_validate_instructions",
+        "description": (
+            "Discover and validate AI coding agent instruction files (CLAUDE.md, AGENTS.md, "
+            "GEMINI.md, .cursor/rules, copilot instructions) for secrets, bypasses, stale paths, and conflicts. Read-only."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "max_tokens_warning": {
+                    "type": "integer",
+                    "description": "Per-file token budget warning threshold (1-500000, default: 3000).",
+                },
+                "format": {
+                    "type": "string",
+                    "enum": ["json", "markdown", "text"],
+                    "description": "Output format (default: json).",
+                },
+            },
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "title": "Validate agent instructions",
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+    },
+    {
+        "name": "ctxproof_verify_nl_claims",
+        "description": (
+            "Extract and passively verify structured claims from natural-language task summaries "
+            "or PR text without network calls or code execution. Read-only."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "text": {
+                    "type": "string",
+                    "description": "Natural-language task summary or PR claims to verify (required).",
+                },
+                "base": {
+                    "type": "string",
+                    "description": "Git ref to diff against (optional).",
+                },
+                "staged": {
+                    "type": "boolean",
+                    "description": "Verify staged changes only (optional).",
+                },
+                "format": {
+                    "type": "string",
+                    "enum": ["json", "markdown", "text", "toml"],
+                    "description": "Output format (default: json).",
+                },
+            },
+            "required": ["text"],
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "title": "Verify natural-language claims",
             "readOnlyHint": True,
             "destructiveHint": False,
             "idempotentHint": True,
@@ -653,6 +848,16 @@ class McpServer:
             return self._tool_sandbox_status(arguments)
         if name == "ctxproof_policy_status":
             return self._tool_policy_status(arguments)
+        if name == "ctxproof_symbol_map":
+            return self._tool_symbol_map(arguments)
+        if name == "ctxproof_optimize_context":
+            return self._tool_optimize_context(arguments)
+        if name == "ctxproof_context_rot":
+            return self._tool_context_rot(arguments)
+        if name == "ctxproof_validate_instructions":
+            return self._tool_validate_instructions(arguments)
+        if name == "ctxproof_verify_nl_claims":
+            return self._tool_verify_nl_claims(arguments)
         raise _InvalidParams(f"unknown tool: {name}")  # pragma: no cover
 
     def _tool_verify_contract(self, arguments: Any) -> dict[str, Any]:
@@ -776,6 +981,134 @@ class McpServer:
                 f"policy check failed: {self._safe_error_text(exc)}",
                 is_error=True,
             )
+
+    def _validate_int_range(self, value: Any, *, field: str, min_val: int, max_val: int) -> int:
+        if isinstance(value, bool) or not isinstance(value, int) or not (min_val <= value <= max_val):
+            raise _InvalidParams(f"{field} must be an integer between {min_val} and {max_val}")
+        return value
+
+    def _tool_symbol_map(self, arguments: Any) -> dict[str, Any]:
+        args = _validate_arguments(arguments, {"symbol", "path", "limit", "max_tokens", "format"})
+        symbol = (
+            _validate_bounded_str(args["symbol"], field="symbol", max_len=_MAX_SYMBOL_LEN)
+            if args.get("symbol") is not None
+            else None
+        )
+        rel_path = (
+            _validate_bounded_str(args["path"], field="path", max_len=_MAX_PATH_LEN)
+            if args.get("path") is not None
+            else None
+        )
+        limit = (
+            self._validate_int_range(args["limit"], field="limit", min_val=1, max_val=1000)
+            if args.get("limit") is not None
+            else None
+        )
+        max_tokens = (
+            self._validate_int_range(args["max_tokens"], field="max_tokens", min_val=1, max_val=500_000)
+            if args.get("max_tokens") is not None
+            else None
+        )
+        fmt = args.get("format", "json")
+        if fmt not in ("json", "markdown", "text"):
+            raise _InvalidParams("format must be json, markdown or text")
+        try:
+            sym_map = build_symbol_map(self.root, config=self.config)
+            payload = query_symbol_map(sym_map, symbol=symbol, path=rel_path, limit=limit, max_tokens=max_tokens)
+            return _tool_result(render_symbol_map(payload, fmt))
+        except (GitError, ConfigError, ResourceLimitError, ValueError) as exc:
+            return _tool_result(f"symbol map failed: {self._safe_error_text(exc)}", is_error=True)
+
+    def _tool_optimize_context(self, arguments: Any) -> dict[str, Any]:
+        args = _validate_arguments(arguments, {"base", "staged", "budget", "include_bodies", "format"})
+        base, staged = _parse_diff_scope(args)
+        budget_tokens = self._validate_int_range(
+            args.get("budget", 4000), field="budget", min_val=64, max_val=500_000
+        )
+        include_bodies = args.get("include_bodies", False)
+        if not isinstance(include_bodies, bool):
+            raise _InvalidParams("include_bodies must be a boolean")
+        fmt = args.get("format", "json")
+        if fmt not in ("json", "markdown", "text"):
+            raise _InvalidParams("format must be json, markdown or text")
+        try:
+            changes = collect_changes(self.root, staged=staged, base=base, excludes=self.config.exclude)
+            opt = optimize_context(
+                self.root,
+                changes,
+                config=self.config,
+                budget_tokens=budget_tokens,
+                include_bodies=include_bodies,
+            )
+            return _tool_result(render_optimized_context(opt, fmt))
+        except (GitError, ConfigError, ResourceLimitError, ValueError) as exc:
+            return _tool_result(f"context optimization failed: {self._safe_error_text(exc)}", is_error=True)
+
+    def _tool_context_rot(self, arguments: Any) -> dict[str, Any]:
+        args = _validate_arguments(arguments, {"repo", "base", "staged", "format"})
+        repo_flag = args.get("repo", False)
+        if not isinstance(repo_flag, bool):
+            raise _InvalidParams("repo must be a boolean")
+        base, staged = _parse_diff_scope(args)
+        if repo_flag and (base is not None or staged):
+            raise _InvalidParams("repo cannot be combined with base or staged")
+        fmt = args.get("format", "json")
+        if fmt not in ("json", "markdown", "text"):
+            raise _InvalidParams("format must be json, markdown or text")
+        try:
+            changes = (
+                None
+                if repo_flag
+                else collect_changes(self.root, staged=staged, base=base, excludes=self.config.exclude)
+            )
+            rep = detect_context_rot(self.root, changes=changes, config=self.config, full_repo=repo_flag)
+            return _tool_result(render_context_rot(rep, fmt))
+        except (GitError, ConfigError, ResourceLimitError, ValueError) as exc:
+            return _tool_result(f"context rot check failed: {self._safe_error_text(exc)}", is_error=True)
+
+    def _tool_validate_instructions(self, arguments: Any) -> dict[str, Any]:
+        args = _validate_arguments(arguments, {"max_tokens_warning", "format"})
+        max_tokens_warning = self._validate_int_range(
+            args.get("max_tokens_warning", 3000),
+            field="max_tokens_warning",
+            min_val=1,
+            max_val=500_000,
+        )
+        fmt = args.get("format", "json")
+        if fmt not in ("json", "markdown", "text"):
+            raise _InvalidParams("format must be json, markdown or text")
+        try:
+            rep = validate_instructions(self.root, config=self.config, max_tokens_warning=max_tokens_warning)
+            return _tool_result(render_instructions_report(rep, fmt))
+        except (GitError, ConfigError, ResourceLimitError, ValueError) as exc:
+            return _tool_result(f"instructions validation failed: {self._safe_error_text(exc)}", is_error=True)
+
+    def _tool_verify_nl_claims(self, arguments: Any) -> dict[str, Any]:
+        args = _validate_arguments(arguments, {"text", "base", "staged", "format"})
+        raw_text = args.get("text")
+        if not isinstance(raw_text, str) or not raw_text.strip():
+            raise _InvalidParams("text must be a non-empty string")
+        if "\0" in raw_text:
+            raise _InvalidParams("text contains forbidden null byte")
+        if len(raw_text) > _MAX_NL_TEXT_LEN:
+            raise _InvalidParams(f"text exceeds maximum length ({_MAX_NL_TEXT_LEN} chars)")
+        base, staged = _parse_diff_scope(args)
+        fmt = args.get("format", "json")
+        if fmt not in ("json", "markdown", "text", "toml"):
+            raise _InvalidParams("format must be json, markdown, text or toml")
+        try:
+            res = verify_natural_language_claims(
+                self.root,
+                raw_text,
+                config=self.config,
+                base=base,
+                staged=staged,
+                run_checks=False,
+                policy=self.policy,
+            )
+            return _tool_result(render_nl_result(res, fmt))
+        except (NLClaimError, GitError, ConfigError, PolicyError, ResourceLimitError, ValueError) as exc:
+            return _tool_result(f"natural-language verification failed: {self._safe_error_text(exc)}", is_error=True)
 
 
 def _read_bounded_line(stdin: IO[str], limit: int) -> tuple[str | None, bool]:

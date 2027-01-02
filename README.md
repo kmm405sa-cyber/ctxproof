@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/kmm405sa-cyber/ctxproof/main/assets/banner.png" alt="ctxproof 2.2.0 - The Independent Verification Layer for AI-Generated Code" width="100%" />
+  <img src="https://raw.githubusercontent.com/kmm405sa-cyber/ctxproof/main/assets/banner.png" alt="ctxproof 2.3.0 - The Independent Verification Layer for AI-Generated Code" width="100%" />
 </p>
 
 <p align="center">
-  <a href="https://pypi.org/project/ctxproof/"><img src="https://img.shields.io/badge/pypi-v2.2.0-10B981?style=flat-square&amp;labelColor=0B1220&amp;logo=pypi&amp;logoColor=white" alt="PyPI v2.2.0" /></a>
-  <a href="https://github.com/kmm405sa-cyber/ctxproof/releases"><img src="https://img.shields.io/badge/release-v2.2.0-2DD4BF?style=flat-square&amp;labelColor=0B1220" alt="Version v2.2.0" /></a>
+  <a href="https://pypi.org/project/ctxproof/"><img src="https://img.shields.io/badge/pypi-v2.3.0-10B981?style=flat-square&amp;labelColor=0B1220&amp;logo=pypi&amp;logoColor=white" alt="PyPI v2.3.0" /></a>
+  <a href="https://github.com/kmm405sa-cyber/ctxproof/releases"><img src="https://img.shields.io/badge/release-v2.3.0-2DD4BF?style=flat-square&amp;labelColor=0B1220" alt="Version v2.3.0" /></a>
   <a href="https://github.com/kmm405sa-cyber/ctxproof/blob/main/pyproject.toml"><img src="https://img.shields.io/badge/python-3.11%2B-38BDF8?style=flat-square&amp;labelColor=0B1220&amp;logo=python&amp;logoColor=white" alt="Python 3.11+" /></a>
   <img src="https://img.shields.io/badge/core%20dependencies-0-34D399?style=flat-square&amp;labelColor=0B1220" alt="Zero mandatory runtime dependencies" />
   <a href="https://github.com/kmm405sa-cyber/ctxproof/blob/main/SECURITY.md"><img src="https://img.shields.io/badge/network-offline-2DD4BF?style=flat-square&amp;labelColor=0B1220" alt="Offline by design" /></a>
@@ -31,12 +31,12 @@ AI coding agents write diffs rapidly and summarize their own work confidently. A
 
 - **Linters** check single-file syntax and formatting, not whether changed code left docs stale, deleted matching tests, bypassed TLS, or exceeded review scope.
 - **AI code reviewers** generate probabilistic opinions that can hallucinate, agree with agent prose, or change across runs and require remote API keys.
-- **`ctxproof`** pairs deterministic diff + repository-context rules with checkable task contracts (`15` claim kinds, `7` verification states), external non-weakening operator policies, and state-bound evidence manifests. Given the same repository state, configuration, contract, and date, it produces the exact same output every time.
+- **`ctxproof`** pairs deterministic diff + repository-context rules (`29` rules including `ROT001`–`ROT004`) with cached multi-language symbol mapping, token-budgeted context packing, instruction validation, checkable task & natural-language contracts (`15` claim kinds, `7` verification states), external non-weakening operator policies, and state-bound evidence manifests. Given the same repository state, configuration, contract, and date, it produces the exact same output every time.
 
 See [docs/COMPARISON.md](docs/COMPARISON.md) for a detailed comparison alongside linters, SAST tools, secret scanners, and AI reviewers.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/kmm405sa-cyber/ctxproof/main/assets/architecture.png" alt="ctxproof 2.2.0 architecture: git diff inputs, bounded context and 25 rules pipeline, syntax-aware analyzers, trusted policies, 7-state agent claims, signed evidence manifests and bundles, risk assessment, and report outputs" width="100%" />
+  <img src="https://raw.githubusercontent.com/kmm405sa-cyber/ctxproof/main/assets/architecture.png" alt="ctxproof 2.3.0 architecture: git diff inputs, Tree-sitter & lexer symbol map, token optimization, 29 rules including context rot, instruction validation, Claude Stop hooks, signed evidence bundles, and 14 read-only MCP tools" width="100%" />
 </p>
 
 ---
@@ -66,14 +66,24 @@ Run inside any Git repository:
 # 1. Scan working tree, staged changes, or branch diffs
 ctxproof check
 ctxproof check --base origin/main --format markdown --output ctxproof.md
+ctxproof rot --repo
+ctxproof instructions check
 ctxproof doctor --sandbox
 ctxproof rules
 
-# 2. Verify agent task claims against repository state
+# 2. Index symbols and pack token-bounded verification context
+ctxproof map --symbol verify --format json
+ctxproof context --budget 4000 --format markdown
+
+# 3. Verify TOML contracts or natural-language claims, preview doc/format repairs, and install hooks
 ctxproof agent template -o .ctxproof-contract.toml
 ctxproof agent verify --contract .ctxproof-contract.toml --format json
+ctxproof agent verify --text "Updated README.md and added parse_config in src/cfg.py"
+ctxproof docs repair --dry-run --format diff
+ctxproof format --check --format diff
+ctxproof hook install-claude --dry-run
 
-# 3. Create, verify, and archive state-bound evidence manifests & bundles
+# 4. Create, verify, and archive state-bound evidence manifests & bundles
 ctxproof evidence create --contract .ctxproof-contract.toml --run-checks --nonce ci-run-42
 ctxproof evidence verify --expect-nonce ci-run-42
 ctxproof evidence bundle --output .ctxproof/proof-bundle.zip
@@ -83,7 +93,7 @@ ctxproof evidence verify-bundle .ctxproof/proof-bundle.zip
 Example `ctxproof check` output on a modified Python module with a TODO marker, no matching test, and no documentation change:
 
 ```text
-ctxproof v2.2.0 · independent verification
+ctxproof v2.3.0 · independent verification
 
   Repository demo
   Diff       working tree vs HEAD
@@ -110,28 +120,29 @@ ctxproof v2.2.0 · independent verification
 The default threshold is `error` (exit `0`). Passing `--profile strict` or `--fail-on warning` exits `1` without changing the measured findings.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/kmm405sa-cyber/ctxproof/main/assets/demo.png" alt="ctxproof 2.2.0 terminal output showing findings, risk assessment, score, and FAIL result" width="82%" />
+  <img src="https://raw.githubusercontent.com/kmm405sa-cyber/ctxproof/main/assets/demo.png" alt="ctxproof 2.3.0 terminal output showing findings, risk assessment, score, and FAIL result" width="82%" />
 </p>
 
 ---
 
-## v2.2.0 feature matrix
+## v2.3.0 feature matrix
 
-| Capability | v2.2.0 Scope | Highlights |
+| Capability | v2.3.0 Scope | Highlights |
 |---|---|---|
-| **Deterministic rules** | **25 rules** across 8 categories | Adds `AST003` (silent broad/bare `except` & empty `catch`), `AST004` (unreachable Python statements), and `TST004` (tautological/vacuous assertions & empty tests) alongside `SP001`–`SP003`, `SEC001`–`SEC002`, `DOC001`–`DOC005`, `TST001`–`TST003`, `AST001`–`AST002`, `QLT001`–`QLT003`, `RSK001`, `DEP001`–`DEP002`, `REPO001` |
-| **Syntax & AST analyzers** | **16 languages** (`ast-aware` + `syntax-aware`) | Python stdlib `ast` (`astpy.py`: security alias tracking, intraprocedural taint signal, CFG unreachable statements, silent excepts, signatures, API compat) + 15 zero-dependency lexical `syntax-aware` tokenizers (`lang_parsers.py`: JS, TS, Go, Rust, Java, C, C++, C#, Ruby, PHP, Bash, PowerShell, Lua, Luau, SQL); optional `ctxproof[parsers]` (`tree-sitter`) detection |
-| **Verification states** | **7 normalized states** | `VERIFIED`, `PARTIALLY_VERIFIED`, `FAILED`, `INCONCLUSIVE`, `UNVERIFIABLE`, `POLICY_VIOLATION`, `NOT_APPLICABLE` (preserving backward-compatible `verdict`: `verified` / `failed` / `unverified`) with per-claim provenance, `confidence_limitations`, and `remediation` |
-| **Agent contracts** | **15 claim kinds** (schema `1` & `2`) | `file_changed`, `file_exists`, `file_removed`, `file_unchanged`, `scope_respected`, `content_changed`, `symbol_defined`, `symbol_removed`, `signature_changed`, `api_compatible`, `dependency_changed`, `config_changed`, `test_passes`, `docs_updated`, `no_findings` |
-| **Test evidence & isolation** | Structured adapters + sandbox probes | JUnit XML (XXE-blocked), TAP v12–14, `unittest`, and `pytest` parsing; empty suite, stale report, duplicate/conflicting case, and count-mismatch detection; cross-platform execution resource containment & sandbox probes (`bwrap`, `firejail`, rootless containers, macOS, Windows Job Objects) |
-| **Policy engine** | External non-weakening enforcement | `--policy PATH` (refused if in-repo), inheritance (`extends`) with weakening/conflict rejection, `blocked_packages`, `allowed_package_sources`, `max_risk_score`, `required_claims`, `require_policy_signature`, detached Ed25519 policy signatures (`ctxproof policy sign`), and 6 templates in [examples/policies/](examples/policies/) |
-| **Evidence & bundles** | Schema 2 + `ctxproof-bundle-v1` | State-bound SHA-256 digests (`allow_nan=False`), optional Ed25519 signing (`ctxproof[signing]`, full SHA-256 SPKI fingerprints, trust stores, rotation, revocation), plus zip-slip/zip-bomb-protected offline `.zip` bundles (`evidence bundle` / `verify-bundle`) |
-| **MCP stdio server** | **9 read-only tools** | `ctxproof_check`, `ctxproof_list_rules`, `ctxproof_explain_rule`, `ctxproof_impact`, `ctxproof_evidence_status`, `ctxproof_languages`, `ctxproof_verify_contract`, `ctxproof_sandbox_status`, `ctxproof_policy_status` |
-| **Output & CI formats** | **7 output formats** | `text`, `json` (schema 2), `markdown`, `sarif` (2.1.0), `html` (script-free), `junit`, and `github` workflow annotations |
+| **Deterministic rules** | **29 rules** across 9 categories | Adds `ROT001`–`ROT004` context rot detection alongside `SP001`–`SP003`, `SEC001`–`SEC002`, `DOC001`–`DOC005`, `TST001`–`TST004`, `AST001`–`AST004`, `QLT001`–`QLT003`, `RSK001`, `DEP001`–`DEP002`, `REPO001` |
+| **Syntax & Tree-sitter engine** | **16 languages** (`ast-aware` + `syntax-aware`) | Python stdlib `ast` + optional `tree-sitter>=0.22` CST engine (`ctxproof[parsers]`) across 14 language packages with bounded iterative traversal and deterministic `ctxproof-lexer-v1` fallback |
+| **Repository Symbol Map & Token Optimizer** | Cached index + budget packing | `ctxproof map` indexes qualified declarations, signatures, imports, and dependents; `ctxproof context` (`pack`) prioritizes findings, diffs, symbols, and impact within `--budget` (`chars-per-4` offline estimator) with explicit `omitted` tracking |
+| **Context Rot & Instruction Hygiene** | `ROT001`–`ROT004` + `INS001`–`INS006` | Audits docs, `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.cursorrules`, and `.claude/settings*.json` for stale paths/symbols/scripts, leaked secrets, dangerous bypasses, and cross-file conflicts |
+| **Claude Code Stop Hook & NL Claims** | Loop-safe hook + prose verification | `ctxproof hook claude-stop` / `install-claude` implements Claude Code's `Stop` protocol passively with `--max-blocks`; `ctxproof agent verify --text` and `extract-contract` verify natural-language summaries deterministically offline (`UNVERIFIABLE` for subjective prose) |
+| **Safe Doc Repair & Diff Formatting** | Preview-first (`--dry-run` / `--check`) | `ctxproof docs repair` fixes renamed links & 1-to-1 symbol renames cleanly; `ctxproof format` scopes whitespace/newline normalization solely to changed diff lines (opt-in `--apply`; external tools require `--allow-tools`) |
+| **Verification states & contracts** | **7 normalized states** · **15 claim kinds** | `VERIFIED`, `PARTIALLY_VERIFIED`, `FAILED`, `INCONCLUSIVE`, `UNVERIFIABLE`, `POLICY_VIOLATION`, `NOT_APPLICABLE` + structured JUnit/TAP/`unittest`/`pytest` collectors |
+| **Policy engine & signed bundles** | External `--policy` + `ctxproof-bundle-v1` | Non-weakening `extends` inheritance, detached Ed25519 manifest/policy signatures (`ctxproof[signing]`), trust stores, and zip-slip/zip-bomb-protected bundles |
+| **MCP stdio server** | **14 read-only tools** | Adds `ctxproof_symbol_map`, `ctxproof_optimize_context`, `ctxproof_context_rot`, `ctxproof_validate_instructions`, and `ctxproof_verify_nl_claims` to the 9 core verification tools |
+| **Native Binary Distribution** | Single-file executable build | PyInstaller packaging (`scripts/build_binary.py`), SHA-256 verification, smoke tests, and cross-OS workflows (see [docs/NATIVE_BINARIES.md](docs/NATIVE_BINARIES.md)) |
 
 ---
 
-## Rule catalog (25 deterministic rules)
+## Rule catalog (29 deterministic rules)
 
 Confidence is declared per rule in [ctxproof/catalog.py](ctxproof/catalog.py). Python AST rules inspect syntax, control flow, security calls, and signatures semantically; `lang_parsers.py` strips comments and strings via language lexers before non-Python `SEC001`/`SEC002`/`AST003`/`TST004` checks.
 
@@ -161,6 +172,10 @@ Confidence is declared per rule in [ctxproof/catalog.py](ctxproof/catalog.py). P
 | `RSK001` | warning | medium | risk | Change exceeding configured file or changed-line limits (defaults: 15 files, 400 lines) |
 | `DEP001` | info | medium | dependencies | Lockfile changed without its matching manifest |
 | `DEP002` | warning | medium | dependencies | Unpinned wildcards (`*`, `latest`), plain HTTP package/index URLs, or unpinned `git+https://`/`git+ssh://` dependencies added to manifests |
+| `ROT001` | warning | high | rot | Stale file path reference in docs or agent instructions that no longer exists in the repository |
+| `ROT002` | warning | high | rot | Stale removed/renamed symbol mention or function call arity mismatch in docs or instructions |
+| `ROT003` | info | medium | rot | Removed `package.json`/`Makefile` script reference or explicit `ctxproof` version pin drift |
+| `ROT004` | warning | medium | rot | Contradictory test runner or package manager directives across instruction files |
 | `REPO001` | warning | high | repository | Repository missing a root README |
 
 Run `ctxproof explain RULE_ID` for remediation details or `ctxproof rules --json` for machine-readable catalog output.
@@ -249,21 +264,29 @@ See [docs/AGENT_WORKFLOW.md](docs/AGENT_WORKFLOW.md), [docs/EVIDENCE.md](docs/EV
 | `ctxproof policy check --policy PATH` | Validate external policy inheritance and detect config weakening |
 | `ctxproof policy sign --policy PATH --key PATH` | Sign an external TOML policy file with detached Ed25519 signature |
 | `ctxproof baseline` | Record current finding fingerprints in `.ctxproof-baseline.json` (or `-o PATH`) |
-| `ctxproof rules [--json]` | List all 25 deterministic rules with severity, category, confidence, and title |
+| `ctxproof rules [--json]` | List all 29 deterministic rules with severity, category, confidence, and title |
 | `ctxproof explain RULE_ID` | Show summary, fix guidance, and suppression syntax for one rule |
+| `ctxproof map [--symbol Q] [--path Q]` | Build or query the cached multi-language Repository Symbol Map (`text`, `json`, `markdown`) |
+| `ctxproof context [--budget N]` (alias `pack`) | Rank and pack findings, compact diffs, affected symbol signatures, and impact metadata within a token budget |
+| `ctxproof rot [--repo | --base REF]` | Detect context rot (`ROT001`–`ROT004`) across docs, instructions, and manifests |
+| `ctxproof instructions [check]` | Validate agent instruction files (`AGENTS.md`, `CLAUDE.md`, rules) for secrets, bypasses, dead paths, and conflicts |
+| `ctxproof docs repair [--dry-run | --apply]` | Preview or safely write deterministic Markdown link and 1-to-1 symbol rename repairs |
+| `ctxproof format [--check | --apply] [--tool NAME]` | Check or normalize formatting strictly scoped to changed diff lines |
+| `ctxproof hook claude-stop | install-claude` | Evaluate Claude Code Stop hook JSON payload safely or preview/install `.claude/settings.local.json` snippet |
 | `ctxproof init [--force]` | Create a starter schema 2 `.ctxproof.toml` |
-| `ctxproof doctor [--json] [--sandbox]` | Report Python, Git, repository, config, signing backend, sandbox capability, and language status |
+| `ctxproof doctor [--json] [--sandbox]` | Report Python, Git, repository, config, signing backend, sandbox capability, and Tree-sitter/language status |
 | `ctxproof graph [--format json\|dot]` | Export the bounded deterministic import graph |
 | `ctxproof impact [--format text\|json] [--depth N]` | Show reverse-import dependents, related tests, and related docs for a change |
 | `ctxproof agent template [-o PATH]` | Write an annotated contract template |
-| `ctxproof agent verify [--run-checks] [--require-sandbox] [--policy PATH]` | Evaluate 15 claim kinds across 7 verification states (`text`, `json`, `markdown`) |
+| `ctxproof agent verify [--text STR | --message-file PATH] [--run-checks]` | Evaluate TOML contracts (15 claims) or deterministic natural-language prose claims across 7 verification states |
+| `ctxproof agent extract-contract --text STR` | Generate a verifiable `.ctxproof-contract.toml` draft from prose task summaries |
 | `ctxproof evidence create [--run-checks] [--sign-key PATH] [--detached-sig] [--nonce VAL]` | Create a state-bound schema 2 evidence manifest (default `.ctxproof/evidence.json`) |
 | `ctxproof evidence verify [PATH] [--trust-store PATH] [--require-signature] [--expect-nonce VAL]` | Verify integrity, optional Ed25519 authenticity, state binding, freshness, and verdict |
 | `ctxproof evidence bundle [-o PATH]` | Package manifest, signature, report, contract, and policy into a deterministic `ctxproof-bundle-v1` archive |
 | `ctxproof evidence verify-bundle PATH [--trust-store PATH] [--require-signature]` | Verify an offline `.zip` verification bundle with zip-slip/zip-bomb protection |
 | `ctxproof evidence keygen --private PATH --public PATH` | Generate an Ed25519 PEM keypair outside source control (`ctxproof[signing]`) |
 | `ctxproof evidence sign [PATH] --key PATH [--detached]` | Sign an existing schema 2 manifest with Ed25519 |
-| `ctxproof mcp [--config PATH] [--policy PATH] [--trust-store PATH]` | Start the hardened 9-tool read-only MCP stdio server |
+| `ctxproof mcp [--config PATH] [--policy PATH] [--trust-store PATH]` | Start the hardened 14-tool read-only MCP stdio server |
 | `ctxproof completions <bash\|zsh\|powershell>` | Print static shell completion script |
 
 Global options `-C PATH`, `--debug`, and `--non-interactive` appear before the subcommand where global parsing applies; run `ctxproof --help` or `ctxproof COMMAND --help` for full syntax.
@@ -280,10 +303,10 @@ Global options `-C PATH`, `--debug`, and `--non-interactive` appear before the s
 
 ## MCP server & coding agent integrations
 
-`ctxproof mcp` runs a bounded newline-delimited JSON-RPC 2.0 server over stdio supporting MCP protocol versions `2024-11-05`, `2025-03-26`, and `2025-06-18`. All **9 tools** are strictly read-only (`readOnlyHint: true`):
+`ctxproof mcp` runs a bounded newline-delimited JSON-RPC 2.0 server over stdio supporting MCP protocol versions `2024-11-05`, `2025-03-26`, and `2025-06-18`. All **14 tools** are strictly read-only (`readOnlyHint: true`):
 
 - `ctxproof_check` — deterministic scan report (`json`, `markdown`, `text`)
-- `ctxproof_list_rules` — full 25-rule catalog metadata
+- `ctxproof_list_rules` — full 29-rule catalog metadata
 - `ctxproof_explain_rule` — summary, confidence, and fix for one rule
 - `ctxproof_impact` — reverse-import dependents, related tests, and docs
 - `ctxproof_evidence_status` — verify evidence manifest integrity, signature, and freshness
@@ -291,6 +314,11 @@ Global options `-C PATH`, `--debug`, and `--non-interactive` appear before the s
 - `ctxproof_verify_contract` — read-only contract verification (never runs commands)
 - `ctxproof_sandbox_status` — active OS isolation & resource-containment capability report
 - `ctxproof_policy_status` — active trusted operator policy summary & compliance check
+- `ctxproof_symbol_map` — query cached repository symbol definitions, signatures, and dependents
+- `ctxproof_optimize_context` — pack token-budgeted verification context with omitted tracking
+- `ctxproof_context_rot` — detect stale paths, symbol mismatches, script drift, and contradictions
+- `ctxproof_validate_instructions` — audit `CLAUDE.md`, `AGENTS.md`, and coding-agent rules
+- `ctxproof_verify_nl_claims` — extract and passively verify claims from prose summaries
 
 ```json
 {
@@ -318,7 +346,8 @@ See [docs/MCP.md](docs/MCP.md) for schemas and [docs/AGENT_INTEGRATIONS.md](docs
 |---|---|
 | [docs/AGENT_INTEGRATIONS.md](docs/AGENT_INTEGRATIONS.md) | Setup guides for Claude Code, Codex, Cursor, Copilot, Gemini CLI, Cline, Roo Code, and Aider |
 | [docs/COMPARISON.md](docs/COMPARISON.md) | Detailed comparison with linters, SAST scanners, secret scanners, and AI reviewers |
-| [docs/MIGRATION.md](docs/MIGRATION.md) | Migrating safely from v2.0.0 -> v2.1.0 -> v2.2.0 |
+| [docs/MIGRATION.md](docs/MIGRATION.md) | Migrating safely from v2.0.0 -> v2.1.0 -> v2.2.0 -> v2.3.0 |
+| [docs/NATIVE_BINARIES.md](docs/NATIVE_BINARIES.md) | Standalone PyInstaller binary build, SHA-256 verification, and cross-OS CI matrix |
 | [docs/REPORT.md](docs/REPORT.md) | Full engineering report, methodology, risk scoring, and validation design |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Module map, pipeline data flow, invariants, and extension points |
 | [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) | Assets, trust boundaries, threats, mitigations, and residual risks |
@@ -326,7 +355,7 @@ See [docs/MCP.md](docs/MCP.md) for schemas and [docs/AGENT_INTEGRATIONS.md](docs
 | [docs/EVIDENCE.md](docs/EVIDENCE.md) | Evidence manifest schema 2 structure, state binding, bundles, and anti-replay checks |
 | [docs/SIGNING.md](docs/SIGNING.md) | Optional Ed25519 keygen, manifest/policy signing, trust stores, rotation, and revocation |
 | [docs/POLICY.md](docs/POLICY.md) | External trusted operator policies, inheritance (`extends`), package rules, and precedence |
-| [docs/MCP.md](docs/MCP.md) | Hardened 9-tool read-only MCP stdio server protocol and schemas |
+| [docs/MCP.md](docs/MCP.md) | Hardened 14-tool read-only MCP stdio server protocol and schemas |
 | [docs/VSCODE_ROADMAP.md](docs/VSCODE_ROADMAP.md) | Architecture and feasibility plan for future IDE integration |
 | [docs/site/index.html](docs/site/index.html) | Offline-friendly static documentation site |
 | [examples/ci/](examples/ci/) & [examples/policies/](examples/policies/) | CI workflows, pre-commit hooks, agent instructions, contracts, and policy templates |
@@ -350,7 +379,7 @@ See [docs/MCP.md](docs/MCP.md) for schemas and [docs/AGENT_INTEGRATIONS.md](docs
 - **Heuristic rules & dependency hygiene:** Pattern rules can miss obfuscated payloads and can flag synthetic test strings (use reviewed `[[ctxproof.suppress]]` with expiry). `DEP002` and policy package checks inspect manifest text signals offline; `ctxproof` never queries online CVE databases.
 - **Execution isolation boundaries:** Strong kernel namespace/network isolation requires Linux `bwrap`/`firejail` or supported rootless containers (`--require-sandbox` fails closed when unavailable). Windows Job Objects and POSIX `rlimit` bound process resources without full filesystem/network virtualization.
 - **Integrity vs. cryptographic authenticity:** Unsigned SHA-256 manifests and bundles verify state binding and integrity only. Use Ed25519 signing (`ctxproof[signing]`) with an explicit trust store and `--require-signature` when cryptographic signer authentication is needed.
-- **Deferred beyond v2.2.0:** Local web GUI, VS Code extension (see [docs/VSCODE_ROADMAP.md](docs/VSCODE_ROADMAP.md)), GitHub App, interprocedural whole-program taint engines, and online vulnerability lookup.
+- **Deferred beyond v2.3.0:** Local web GUI, VS Code extension (see [docs/VSCODE_ROADMAP.md](docs/VSCODE_ROADMAP.md)), GitHub App, interprocedural whole-program taint engines, and online vulnerability lookup.
 
 ---
 

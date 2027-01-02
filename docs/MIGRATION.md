@@ -6,6 +6,53 @@ contracts.
 
 ---
 
+## Migrating from CTXPROOF v2.2.0 to v2.3.0
+
+`ctxproof` v2.3.0 is a non-breaking additive feature release. Existing CLI
+commands, `.ctxproof.toml` schema `1`/`2`, contracts schema `1`/`2`, report JSON
+schema `2`, evidence manifests (`schema = 1` and `2`), `ctxproof-bundle-v1`
+archives, external policies, and exit codes (`0`/`1`/`2`) remain compatible.
+
+Review these additive changes when updating CI gates or integrations:
+
+### 1. Four new deterministic rules (`ROT001`–`ROT004` — 29 rules total)
+
+`ctxproof` now ships **29 rules** (up from 25 in v2.2.0) under a new `rot` category
+(`Context rot & stale state`):
+
+| Rule | Severity | Scope |
+|---|---|---|
+| `ROT001` | `warning` | Stale repository file path references in changed docs or agent instructions |
+| `ROT002` | `warning` | Removed/renamed symbol mentions or signature arity mismatches in docs/instructions |
+| `ROT003` | `info` | Stale `package.json`/`Makefile` script references or explicit version pin drift |
+| `ROT004` | `warning` | Contradictory tool/runner/workflow directives across docs and instructions |
+
+- Under `default` (`fail_on = "error"`), `ROT001`–`ROT004` do not cause exit `1` unless
+  running `--profile strict` or `--fail-on warning`.
+- Focused profiles (`security`, `lightweight`) automatically exclude `ROT*` checks.
+- Scripts checking `ctxproof rules --json` count should update `25` -> `29`.
+
+### 2. Expanded MCP server (`14` read-only tools)
+
+`ctxproof mcp` adds 5 strictly read-only tools (`ctxproof_symbol_map`,
+`ctxproof_optimize_context`, `ctxproof_context_rot`, `ctxproof_validate_instructions`,
+and `ctxproof_verify_nl_claims`) alongside the 9 existing tools (`14` total).
+
+### 3. Read-only defaults for repair & formatting subcommands
+
+- `ctxproof docs repair` defaults to `--dry-run` preview (`--apply` required to write).
+- `ctxproof format` defaults to `--check` (`builtin` offline normalizer); external
+  formatters require explicit `--allow-tools` and permitting execution policy.
+
+### 4. `ctxproof[parsers]` Tree-sitter runtime detection
+
+When `tree_sitter >= 0.22` and compatible per-language grammar packages are installed,
+`ctxproof` upgrades eligible languages cleanly to `ast-aware` (`tree-sitter-<lang>`);
+without them, behavior deterministically falls back to `python-stdlib-ast` and
+`ctxproof-lexer-v1` with zero mandatory dependencies (`dependencies = []`).
+
+---
+
 ## Migrating from CTXPROOF v2.1.0 to v2.2.0
 
 `ctxproof` v2.2.0 is a backward-compatible feature and hardening release. Existing

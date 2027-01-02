@@ -5,6 +5,68 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0] - 2027-01-02
+
+Repository symbol indexing, token-budget context optimization, context rot
+detection (`ROT001`–`ROT004`), optional multi-language Tree-sitter adapters,
+agent instruction auditing, Claude Code Stop hook integration, offline
+natural-language claim verification, dry-run-first documentation repair and
+diff-scoped formatting, expanded MCP read-only tools (`14` total), and
+standalone native binary build tooling.
+
+### Added
+
+- **Optional multi-language Tree-sitter engine (`ctxproof/treesitter_engine.py`):**
+  Added dynamic runtime discovery and bounded iterative CST traversal for optional
+  `tree_sitter >= 0.22` grammar packages across 14 languages while keeping core
+  `dependencies = []` and falling back cleanly to `python-stdlib-ast` and
+  `ctxproof-lexer-v1`. Fixed Python `analyze_syntax` mapping and Rust keyword
+  method name extraction (`pub fn new`) in `ctxproof/lang_parsers.py`.
+- **Repository symbol map (`ctxproof/symbol_map.py`, `ctxproof map`):**
+  Builds a deterministically ordered, budget-bounded, out-of-repo cached index of
+  definitions, qualified names (`Parent.method`), signatures, visibility, imports,
+  and reverse dependents (`depgraph.py`), filterable by `--symbol`, `--path`,
+  `--limit`, and `--budget`.
+- **Token optimization engine (`ctxproof/token_opt.py`, `ctxproof context` / `pack`):**
+  Packs active findings, compact diff hunks, affected symbol signatures, impact
+  dependents, docs, and contract status within a strict deterministic `--budget`
+  (`chars-per-4` offline estimate), tracking savings and omitted items with secret
+  redaction.
+- **Context rot detection (`ctxproof/context_rot.py`, `ctxproof/rules/rot.py`, `ctxproof rot`):**
+  Added 4 deterministic rules (`ROT001`–`ROT004`, expanding catalog to `29` rules)
+  detecting stale repository path references, removed/renamed symbols and signature
+  arity mismatches, removed manifest script / version pin drift, and contradictory
+  tool directives across docs and instructions.
+- **Agent instructions validator (`ctxproof/instructions.py`, `ctxproof instructions`):**
+  Audits discovered agent instruction and settings files (`AGENTS.md`, `CLAUDE.md`,
+  `GEMINI.md`, `.cursorrules`, `.cursor/rules/*.mdc`, `.github/copilot-instructions.md`,
+  `.claude/settings*.json`) for leaked secrets (`INS001`), dangerous/bypass shell
+  directives (`INS002`), stale file paths (`INS003`), unknown `ctxproof` flags or
+  scripts (`INS004`), cross-file contradictions (`INS005`), and token bloat (`INS006`).
+- **Claude Code Stop hook (`ctxproof/hooks.py`, `ctxproof hook claude-stop` / `install-claude`):**
+  Added passive, secret-redacted Claude Code `Stop` hook evaluation with
+  session-scoped infinite-loop protection (`--max-blocks`), plus preview-by-default
+  hook config installation (`examples/agents/claude-hooks.json`).
+- **Natural-language claim verification (`ctxproof/nl_claims.py`, `ctxproof agent verify --text`, `agent extract-contract`):**
+  Deterministically extracts verifiable claims from prose/Markdown task summaries
+  without network calls or external models, marking subjective or unexecuted test
+  claims explicitly as `UNVERIFIABLE`.
+- **Automatic documentation repair (`ctxproof/doc_repair.py`, `ctxproof docs repair`):**
+  Preview-by-default (`--dry-run`) Markdown link repair (renamed targets, anchors,
+  queries, unique basename matches) and 1-to-1 symbol rename repair, with explicit
+  `--apply` containment checks and CRLF/LF preservation.
+- **Diff-scoped formatting (`ctxproof/diff_format.py`, `ctxproof format`):**
+  Read-only `--check` / `--dry-run` formatter strictly scoped to added/changed lines
+  (with explicit `--apply` opt-in and gated `--allow-tools` policy checks for
+  allowlisted external formatters).
+- **Expanded MCP server (`ctxproof/mcp.py`):**
+  Added 5 read-only MCP tools (`ctxproof_symbol_map`, `ctxproof_optimize_context`,
+  `ctxproof_context_rot`, `ctxproof_validate_instructions`, `ctxproof_verify_nl_claims`)
+  bringing the server to `14` read-only tools.
+- **Native binary packaging (`packaging/pyinstaller_entry.py`, `scripts/build_binary.py`, `.github/workflows/release-binaries.yml`, `docs/NATIVE_BINARIES.md`):**
+  Added PyInstaller build automation, SHA-256 verification, smoke tests, and
+  cross-OS workflow templates.
+
 ## [2.2.0] - 2027-01-02
 
 Multi-language syntax-aware analysis, expanded Python AST quality/flow rules,

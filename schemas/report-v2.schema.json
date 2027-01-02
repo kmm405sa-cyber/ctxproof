@@ -198,7 +198,7 @@
         "fingerprint"
       ],
       "properties": {
-        "rule": { "type": "string", "pattern": "^[A-Z]{3}[0-9]{3}$" },
+        "rule": { "type": "string", "pattern": "^[A-Z]{2,4}[0-9]{3}$" },
         "severity": { "type": "string", "enum": ["error", "warning", "info"] },
         "category": {
           "type": "string",

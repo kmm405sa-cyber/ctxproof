@@ -83,7 +83,7 @@ class ContractParsingTests(unittest.TestCase):
         valid = _claim("C1", "file_exists", path="src/app.py")
         cases: dict[str, dict] = {
             "unknown top": {**_with_claims(valid), "extra": 1},
-            "schema": {**_with_claims(valid), "schema": 2},
+            "schema": {**_with_claims(valid), "schema": 99},
             "missing task": {"claims": [valid]},
             "task not table": {"task": "x", "claims": [valid]},
             "task unknown key": {"task": {"id": "t", "owner": "me"}, "claims": [valid]},

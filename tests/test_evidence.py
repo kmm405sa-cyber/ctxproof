@@ -12,6 +12,7 @@ from pathlib import Path
 from ctxproof import __version__
 from ctxproof.agent import load_contract, parse_contract, verify_contract
 from ctxproof.evidence import (
+    EVIDENCE_ENGINE_VERSION,
     EVIDENCE_KIND,
     EvidenceError,
     build_manifest,
@@ -20,6 +21,7 @@ from ctxproof.evidence import (
     load_manifest,
     manifest_digest,
     normalize_manifest_path,
+    reproducible_digest,
     verify_manifest,
     worktree_digest,
     write_manifest,
@@ -135,10 +137,14 @@ class ManifestIntegrationTests(unittest.TestCase):
                 verification,
                 evidence_path=".ctxproof/evidence.json",
             )
-            self.assertEqual(manifest["schema"], 1)
+            self.assertEqual(manifest["schema"], 2)
             self.assertEqual(manifest["kind"], EVIDENCE_KIND)
-            self.assertEqual(manifest["tool"], {"name": "ctxproof", "version": __version__})
+            self.assertEqual(
+                manifest["tool"],
+                {"name": "ctxproof", "version": __version__, "engine_version": EVIDENCE_ENGINE_VERSION},
+            )
             self.assertEqual(manifest["verdict"], "verified")
+            self.assertEqual(manifest["reproducible_digest"], reproducible_digest(manifest))
             state = manifest["state"]
             self.assertEqual(state["head"], repo.git("rev-parse", "HEAD").strip())
             self.assertRegex(state["worktree_digest"], r"^[0-9a-f]{64}$")
@@ -196,9 +202,22 @@ class ManifestIntegrationTests(unittest.TestCase):
             # Wrong kind or schema -> invalid.
             wrong_kind = {**loaded, "kind": "other", "digest": manifest_digest({**loaded, "kind": "other"})}
             self.assertEqual(verify_manifest(repo.root, wrong_kind, **kwargs)["status"], "invalid")
-            wrong_schema = {**loaded, "schema": 2}
+            wrong_schema = {**loaded, "schema": 99}
             wrong_schema["digest"] = manifest_digest(wrong_schema)
             self.assertEqual(verify_manifest(repo.root, wrong_schema, **kwargs)["status"], "invalid")
+
+            # Legacy schema 1 manifests remain verifiable cleanly for local integrity.
+            v1_manifest = build_manifest(
+                repo.root,
+                contract,
+                report,
+                verify_contract(repo.root, contract, report),
+                evidence_path=".ctxproof/evidence.json",
+                schema=1,
+            )
+            v1_result = verify_manifest(repo.root, v1_manifest, **kwargs)
+            self.assertEqual(v1_result["status"], "valid")
+            self.assertTrue(v1_result["legacy_schema"])
             bad_digest = {**loaded, "digest": "md5:1234"}
             self.assertEqual(verify_manifest(repo.root, bad_digest, **kwargs)["status"], "invalid")
 

@@ -1,4 +1,4 @@
-"""Deterministic rule registry: maps rule IDs to implementations and runs them."""
+"""Deterministic rule registry: maps rule IDs to implementations with per-rule isolation."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Callable
 from ..catalog import RULES
 from ..model import Finding
 from ..paths import is_excluded
+from ..textsafe import clean_inline
 
 if TYPE_CHECKING:
     from ..context import Context
@@ -52,6 +53,7 @@ def _registry() -> list[tuple[str, RuleFunc]]:
         ("QLT003", hygiene.check_qlt003),
         ("RSK001", risk.check_rsk001),
         ("DEP001", risk.check_dep001),
+        ("DEP002", risk.check_dep002),
         ("REPO001", risk.check_repo001),
     ]
 
@@ -62,15 +64,35 @@ def registered_rule_ids() -> tuple[str, ...]:
     return tuple(rule_id for rule_id, _ in _registry())
 
 
-def run_rules(ctx: "Context") -> list[Finding]:
-    """Run every enabled rule, filter ignored/excluded results, sort deterministically."""
+def run_rules_detailed(ctx: "Context") -> tuple[list[Finding], dict[str, object]]:
+    """Run enabled rules with isolation, returning sorted findings and execution status."""
 
     ignored = set(ctx.config.ignore)
     collected: list[Finding] = []
+    executed: list[str] = []
+    disabled: list[str] = []
+    failed: list[dict[str, str]] = []
+
     for rule_id, func in _registry():
         if rule_id in ignored:
+            disabled.append(rule_id)
             continue
-        collected.extend(func(ctx))
+        try:
+            hits = func(ctx)
+        except Exception as exc:
+            failed.append(
+                {"rule": rule_id, "error": f"{type(exc).__name__}: {clean_inline(exc)}"}
+            )
+            ctx.budget.record_event(
+                resource="rule_execution",
+                scope=rule_id,
+                limit=1,
+                actual=0,
+                detail=f"rule {rule_id} failed cleanly inside isolated boundary ({type(exc).__name__})",
+            )
+            continue
+        executed.append(rule_id)
+        collected.extend(hits)
 
     filtered = [
         finding
@@ -79,4 +101,16 @@ def run_rules(ctx: "Context") -> list[Finding]:
     ]
     unique = list(dict.fromkeys(filtered))
     unique.sort(key=Finding.sort_key)
-    return unique
+    meta: dict[str, object] = {
+        "rules_executed": executed,
+        "rules_disabled": disabled,
+        "rules_failed": failed,
+    }
+    return unique, meta
+
+
+def run_rules(ctx: "Context") -> list[Finding]:
+    """Run every enabled rule, filter ignored/excluded results, sort deterministically."""
+
+    findings, _ = run_rules_detailed(ctx)
+    return findings

@@ -204,15 +204,15 @@ _DEFS: tuple[RuleDef, ...] = (
         "QLT003",
         "Debug statement added",
         "warning",
-        "Detects debugger statements and breakpoints left in added code.",
-        "Remove the debug statement before merging.",
+        "Detects debugger calls and breakpoints left in added code.",
+        "Remove the debugger statement before merging.",
         confidence="high",
     ),
     RuleDef(
         "RSK001",
         "Large change",
         "warning",
-        "Warns when a change exceeds the configured file or changed-line limits.",
+        "Flags changes exceeding the configured file or changed-line review budget.",
         "Split the change into smaller, reviewable units.",
         confidence="medium",
     ),
@@ -220,16 +220,24 @@ _DEFS: tuple[RuleDef, ...] = (
         "DEP001",
         "Lockfile changed without manifest",
         "info",
-        "Notes when a dependency lockfile changes without its manifest in the same change.",
-        "Check that the lockfile update is intentional and the manifest reflects it.",
+        "Flags lockfile edits that are not accompanied by a change to the package manifest.",
+        "Verify lockfile changes are intentional and match the manifest.",
+        confidence="medium",
+    ),
+    RuleDef(
+        "DEP002",
+        "Unpinned or direct-URL dependency added",
+        "warning",
+        "Flags direct non-HTTPS URLs, unpinned wildcard specifiers, or insecure index URLs added to manifests (signal only, not CVE data).",
+        "Pin dependency versions cleanly and fetch packages over verified TLS registries.",
         confidence="medium",
     ),
     RuleDef(
         "REPO001",
         "README missing",
         "warning",
-        "Reports a repository that has no root README file.",
-        "Add a README that explains what the project does and how to use it.",
+        "Checks that the repository root has a README documenting the project.",
+        "Add a root README.md explaining what the repository does and how to run it.",
         confidence="high",
     ),
 )
@@ -238,19 +246,13 @@ RULES: dict[str, RuleDef] = {rule.id: rule for rule in _DEFS}
 
 
 def get_rule(rule_id: str) -> RuleDef:
-    """Return the rule definition for ``rule_id``."""
+    """Look up a rule definition by ID."""
 
     return RULES[rule_id]
 
 
-def rules_in_display_order() -> list[RuleDef]:
-    """Return all rules ordered by severity (highest first), then ID."""
-
-    return sorted(RULES.values(), key=lambda r: (-SEVERITY_ORDER[r.severity], r.id))
-
-
 def rule_metadata(rule: RuleDef) -> dict[str, object]:
-    """Return the stable machine-readable description of a rule."""
+    """Return the JSON-serializable catalog description for one rule."""
 
     return {
         "id": rule.id,
@@ -261,3 +263,9 @@ def rule_metadata(rule: RuleDef) -> dict[str, object]:
         "fix": rule.fix,
         "confidence": rule.confidence,
     }
+
+
+def rules_in_display_order() -> list[RuleDef]:
+    """Return rules ordered deterministically by severity descending then rule ID."""
+
+    return sorted(RULES.values(), key=lambda r: (-SEVERITY_ORDER[r.severity], r.id))

@@ -128,7 +128,7 @@ class FindingModelTests(unittest.TestCase):
         self.assertEqual(score_findings([]), 100)
         self.assertEqual(FORMAT_CHOICES, ("text", "json", "markdown", "sarif", "html", "junit"))
         self.assertEqual(JSON_SCHEMA_VERSION, 2)
-        self.assertEqual(EVIDENCE_SCHEMA_VERSION, 1)
+        self.assertEqual(EVIDENCE_SCHEMA_VERSION, 2)
         self.assertEqual([grade_for(value) for value in (100, 90, 89, 80, 79, 70, 69, 60, 59, 0)],
                          ["A", "A", "B", "B", "C", "C", "D", "D", "F", "F"])
 

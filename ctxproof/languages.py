@@ -32,19 +32,19 @@ class LanguageSupport:
 
 
 _LINE = "Line-oriented pattern matching and diff rules; no AST or data-flow analysis."
-_PY = "Python standard-library AST for syntax, imports, and dependency extraction; other rules remain line-oriented."
+_PY = "Python standard-library AST for syntax, security nodes, signatures, imports, and symbols; other rules remain line-oriented."
 
 LANGUAGES: tuple[LanguageSupport, ...] = (
     LanguageSupport("Python", (".py",), LEVEL_AST, _PY),
     LanguageSupport("Python stubs", (".pyi",), LEVEL_AST, _PY),
     LanguageSupport("JavaScript", (".js", ".mjs", ".cjs", ".jsx"), LEVEL_TEXT_PATTERN, _LINE),
     LanguageSupport("TypeScript", (".ts", ".tsx"), LEVEL_TEXT_PATTERN, _LINE),
-    LanguageSupport("Go", (".go",), LEVEL_TEXT_PATTERN, _LINE),
+    LanguageSupport("Go", (".go"), LEVEL_TEXT_PATTERN, _LINE),
     LanguageSupport("Rust", (".rs",), LEVEL_TEXT_PATTERN, _LINE),
     LanguageSupport("C", (".c", ".h"), LEVEL_TEXT_PATTERN, _LINE),
     LanguageSupport("C++", (".cc", ".cpp", ".hpp"), LEVEL_TEXT_PATTERN, _LINE),
     LanguageSupport("C#", (".cs",), LEVEL_TEXT_PATTERN, _LINE),
-    LanguageSupport("Java", (".java",), LEVEL_TEXT_PATTERN, _LINE),
+    LanguageSupport("Java", (".java"), LEVEL_TEXT_PATTERN, _LINE),
     LanguageSupport("Kotlin", (".kt", ".kts"), LEVEL_TEXT_PATTERN, _LINE),
     LanguageSupport("Ruby", (".rb",), LEVEL_TEXT_PATTERN, _LINE),
     LanguageSupport("PHP", (".php",), LEVEL_TEXT_PATTERN, _LINE),
@@ -104,7 +104,5 @@ def analyze_changes(changes) -> dict[str, object]:
             {"language": support.language, "level": support.level, "files": 0},
         )
         entry["files"] = int(entry["files"]) + 1
-    return {
-        "languages": [grouped[name] for name in sorted(grouped)],
-        "unregistered_files": unregistered,
-    }
+    languages = sorted(grouped.values(), key=lambda item: str(item["language"]))
+    return {"languages": languages, "unregistered_files": unregistered}

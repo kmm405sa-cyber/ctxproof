@@ -15,18 +15,19 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from . import __version__, astpy
+from .budgets import DEFAULT_BUDGET
 from .paths import (
     is_code_path,
     is_doc_path,
     is_excluded,
     is_historical_doc,
     is_test_path,
-    repo_path,
+    safe_read_bytes,
     suffix,
 )
 
 IMPACT_SCHEMA_VERSION = 1
-READ_LIMIT_BYTES = 2 * 1024 * 1024
+READ_LIMIT_BYTES = DEFAULT_BUDGET.max_file_bytes
 _JS_EXTENSIONS = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")
 _JS_SPEC_EXTENSIONS = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")
 _JS_IMPORT_RE = re.compile(
@@ -55,6 +56,7 @@ class ImportGraph:
     nodes: list[str]
     edges: list[Edge]
     unparsed: list[str] = field(default_factory=list)
+    truncated: bool = False
 
     def __post_init__(self) -> None:
         self._reverse: dict[str, set[str]] = {}
@@ -147,15 +149,9 @@ class _Reader:
         if rel in self._cache:
             return self._cache[rel]
         text: str | None = None
-        target = repo_path(self.root, rel)
-        if target is not None:
-            try:
-                if target.is_file() and target.stat().st_size <= READ_LIMIT_BYTES:
-                    data = target.read_bytes()
-                    if b"\0" not in data[:8000]:
-                        text = data.decode("utf-8", errors="replace")
-            except OSError:
-                text = None
+        data = safe_read_bytes(self.root, rel, max_bytes=READ_LIMIT_BYTES)
+        if data is not None and b"\0" not in data[:8000]:
+            text = data.decode("utf-8", errors="replace")
         self._cache[rel] = text
         return text
 
@@ -298,17 +294,30 @@ def _js_edges(path: str, text: str, files_set: set[str]) -> list[Edge]:
     return sorted(edges, key=lambda e: (e.target, e.line or 0))
 
 
-def build_graph(root: Path, files: list[str], *, exclude: tuple[str, ...] = ()) -> ImportGraph:
-    """Build the import graph for repository ``files`` (code files only)."""
+def build_graph(
+    root: Path,
+    files: list[str],
+    *,
+    exclude: tuple[str, ...] = (),
+    max_files: int = DEFAULT_BUDGET.max_graph_files,
+    max_edges: int = DEFAULT_BUDGET.max_graph_edges,
+) -> ImportGraph:
+    """Build the import graph for repository ``files`` (code files only) within budgets."""
 
     reader = _Reader(root)
-    nodes = sorted(
+    all_nodes = sorted(
         {
             path
             for path in files
             if is_code_path(path) and not is_excluded(path, exclude)
         }
     )
+    truncated = False
+    if len(all_nodes) > max_files:
+        nodes = all_nodes[:max_files]
+        truncated = True
+    else:
+        nodes = all_nodes
     files_set = set(nodes)
     index = _module_index(nodes)
     edges: list[Edge] = []
@@ -323,10 +332,19 @@ def build_graph(root: Path, files: list[str], *, exclude: tuple[str, ...] = ()) 
             text = reader.read(path)
             if text is not None:
                 edges.extend(_js_edges(path, text, files_set))
+        if len(edges) > max_edges:
+            truncated = True
+            edges = edges[:max_edges]
+            break
     unique_edges = sorted(
         set(edges), key=lambda e: (e.source, e.target, e.line or 0, e.kind)
     )
-    return ImportGraph(nodes=nodes, edges=unique_edges, unparsed=sorted(set(unparsed)))
+    return ImportGraph(
+        nodes=nodes,
+        edges=unique_edges,
+        unparsed=sorted(set(unparsed)),
+        truncated=truncated,
+    )
 
 
 def related_tests(changed: list[str], files: list[str]) -> list[str]:
@@ -440,6 +458,9 @@ def analyze_impact(
     reader = _Reader(root)
     tests = related_tests(changed_sorted, graph.nodes)
     docs = _related_docs(reader, changed_sorted, files, exclude)
+    graph_summary: dict[str, object] = {"nodes": len(graph.nodes), "edges": len(graph.edges)}
+    if graph.truncated:
+        graph_summary["truncated"] = True
     return {
         "tool": "ctxproof",
         "version": __version__,
@@ -449,7 +470,7 @@ def analyze_impact(
         "transitive_dependents": transitive,
         "related_tests": tests,
         "related_docs": docs,
-        "graph": {"nodes": len(graph.nodes), "edges": len(graph.edges)},
+        "graph": graph_summary,
     }
 
 

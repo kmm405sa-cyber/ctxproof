@@ -1,16 +1,18 @@
-"""Agent verification engine: task contracts, claims, deterministic evidence and verdicts.
+"""Agent verification engine: task contracts, structured claims, and verdicts.
 
-A contract is a TOML policy file supplied by the user or CI pipeline. Claims are
-never taken on trust: each claim is mapped to a deterministic check whose
-outcome is ``verified``, ``refuted`` or ``unverified``. Commands declared in a
-contract are executed only when ``run_checks=True`` (CLI: ``--run-checks``),
-without a shell and without capturing command output.
+A contract is a TOML policy file supplied by the user, agent, or CI pipeline.
+Claims are never taken on trust: each claim evaluates deterministically against
+repository state, diffs, ASTs, structured test evidence, and scan results.
+Repository-controlled contracts never self-authorize execution; only explicit
+operator authorization (``--run-checks`` permitted by active policy) executes
+contract commands under :mod:`ctxproof.execsec`.
 """
 
 from __future__ import annotations
 
 import fnmatch
 import hashlib
+import json
 import os
 import re
 import subprocess
@@ -20,20 +22,24 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 from . import __version__, astpy
+from .budgets import DEFAULT_BUDGET
 from .catalog import SEVERITY_ORDER
-from .paths import is_doc_path, repo_path, suffix
+from .execsec import ExecutionPolicy, ExecutionSecurityError
+from .gitio import head_commit, run_git
+from .paths import is_doc_path, posix, repo_path, safe_read_bytes, suffix
 from .rules.documentation import defined_symbols_in_text, supports_symbol_extraction
+from .test_evidence import run_and_collect_test_evidence
 from .textsafe import clean_inline
 
 if TYPE_CHECKING:
-    from .config import Config
     from .model import Report
+    from .policy import TrustedPolicy
 
 AGENT_SCHEMA_VERSION = 1
-MAX_CONTRACT_BYTES = 1024 * 1024
+MAX_CONTRACT_BYTES = DEFAULT_BUDGET.max_contract_bytes
 MAX_COMMAND_TIMEOUT = 300
 DEFAULT_COMMAND_TIMEOUT = 120
-MAX_OUTPUT_TEXT = 2 * 1024 * 1024
+MAX_OUTPUT_TEXT = DEFAULT_BUDGET.max_file_bytes
 
 CLAIM_KINDS: tuple[str, ...] = (
     "file_changed",
@@ -42,19 +48,42 @@ CLAIM_KINDS: tuple[str, ...] = (
     "test_passes",
     "docs_updated",
     "no_findings",
+    "file_removed",
+    "file_unchanged",
+    "scope_respected",
+    "content_changed",
+    "symbol_removed",
+    "signature_changed",
+    "api_compatible",
+    "dependency_changed",
+    "config_changed",
 )
+
 _ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
-_SYMBOL_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-_ALLOWED_TOP = frozenset({"schema", "task", "claims"})
+_SYMBOL_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]*$")
+_ALLOWED_TOP = frozenset({"schema", "task", "claims", "scope", "execution"})
 _ALLOWED_TASK = frozenset({"id", "title", "description"})
+_ALLOWED_SCOPE = frozenset({"allowed_paths", "forbidden_paths"})
+_ALLOWED_EXECUTION = frozenset({"requires_checks", "sandbox_hint"})
 _COMMON_CLAIM_KEYS = frozenset({"id", "statement", "kind", "required"})
 _KIND_KEYS: dict[str, frozenset[str]] = {
     "file_changed": frozenset({"path"}),
     "file_exists": frozenset({"path"}),
     "symbol_defined": frozenset({"path", "symbol"}),
-    "test_passes": frozenset({"command", "timeout"}),
+    "test_passes": frozenset(
+        {"command", "timeout", "min_tests", "test_name", "report_path", "report_format", "require_structured", "allow_empty"}
+    ),
     "docs_updated": frozenset({"path"}),
     "no_findings": frozenset({"severity"}),
+    "file_removed": frozenset({"path"}),
+    "file_unchanged": frozenset({"path"}),
+    "scope_respected": frozenset({"allowed_paths", "forbidden_paths"}),
+    "content_changed": frozenset({"path", "pattern"}),
+    "symbol_removed": frozenset({"path", "symbol"}),
+    "signature_changed": frozenset({"path", "symbol"}),
+    "api_compatible": frozenset({"path"}),
+    "dependency_changed": frozenset({"path", "package"}),
+    "config_changed": frozenset({"path", "key"}),
 }
 
 CONTRACT_TEMPLATE = """# ctxproof agent contract (schema 1)
@@ -121,6 +150,17 @@ class ClaimSpec:
     command: tuple[str, ...] = ()
     timeout: int = DEFAULT_COMMAND_TIMEOUT
     severity: str = "error"
+    pattern: str | None = None
+    package: str | None = None
+    config_key: str | None = None
+    allowed_paths: tuple[str, ...] = ()
+    forbidden_paths: tuple[str, ...] = ()
+    min_tests: int | None = None
+    test_name: str | None = None
+    report_path: str | None = None
+    report_format: str = "auto"
+    require_structured: bool = False
+    allow_empty: bool = False
 
 
 @dataclass(frozen=True)
@@ -129,6 +169,9 @@ class Contract:
     title: str
     description: str
     claims: tuple[ClaimSpec, ...]
+    schema: int = 1
+    allowed_paths: tuple[str, ...] = ()
+    forbidden_paths: tuple[str, ...] = ()
     path: Path | None = None
     sha256: str = ""
 
@@ -204,14 +247,23 @@ def _validate_rel_pattern(value: object, *, where: str, field: str, allow_glob: 
     return pure.as_posix()
 
 
+def _validate_pattern_list(raw: object, *, where: str, field: str) -> tuple[str, ...]:
+    if raw is None:
+        return ()
+    if not isinstance(raw, list) or any(not isinstance(item, str) or not item.strip() for item in raw):
+        raise ContractError(f"{where}: '{field}' must be a list of non-empty globs")
+    return tuple(_validate_rel_pattern(item, where=where, field=field, allow_glob=True) for item in raw)
+
+
 def parse_contract(data: dict, *, source: str = "contract") -> Contract:
     """Validate and convert a parsed TOML document into a :class:`Contract`."""
 
     unknown_top = sorted(set(data) - _ALLOWED_TOP)
     if unknown_top:
         raise ContractError(f"{source}: unknown top-level key(s): {', '.join(unknown_top)}")
-    if "schema" in data and data["schema"] != 1:
-        raise ContractError(f"{source}: unsupported contract schema {data['schema']!r} (expected 1)")
+    schema_val = data.get("schema", 1)
+    if schema_val not in (1, 2):
+        raise ContractError(f"{source}: unsupported contract schema {schema_val!r} (expected 1 or 2)")
     task = data.get("task")
     if not isinstance(task, dict):
         raise ContractError(f"{source}: missing [task] table")
@@ -229,6 +281,30 @@ def parse_contract(data: dict, *, source: str = "contract") -> Contract:
         raise ContractError(
             f"{source}: [task].description must be a string of at most 1000 characters"
         )
+
+    scope_allowed: tuple[str, ...] = ()
+    scope_forbidden: tuple[str, ...] = ()
+    if "scope" in data:
+        if schema_val < 2:
+            raise ContractError(f"{source}: [scope] requires contract schema = 2")
+        scope = data["scope"]
+        if not isinstance(scope, dict):
+            raise ContractError(f"{source}: [scope] must be a table")
+        unknown_scope = sorted(set(scope) - _ALLOWED_SCOPE)
+        if unknown_scope:
+            raise ContractError(f"{source}: unknown key(s) in [scope]: {', '.join(unknown_scope)}")
+        scope_allowed = _validate_pattern_list(scope.get("allowed_paths"), where=f"{source}: [scope]", field="allowed_paths")
+        scope_forbidden = _validate_pattern_list(scope.get("forbidden_paths"), where=f"{source}: [scope]", field="forbidden_paths")
+
+    if "execution" in data:
+        if schema_val < 2:
+            raise ContractError(f"{source}: [execution] requires contract schema = 2")
+        exec_tbl = data["execution"]
+        if not isinstance(exec_tbl, dict):
+            raise ContractError(f"{source}: [execution] must be a table")
+        unknown_exec = sorted(set(exec_tbl) - _ALLOWED_EXECUTION)
+        if unknown_exec:
+            raise ContractError(f"{source}: unknown key(s) in [execution]: {', '.join(unknown_exec)}")
 
     raw_claims = data.get("claims")
     if not isinstance(raw_claims, list) or not raw_claims:
@@ -269,24 +345,57 @@ def parse_contract(data: dict, *, source: str = "contract") -> Contract:
             "kind": kind,
             "required": required,
         }
-        if kind in {"file_changed", "docs_updated"}:
+        if kind in {"file_changed", "docs_updated", "file_removed", "file_unchanged"}:
             if "path" in raw:
                 kwargs["path"] = _validate_rel_pattern(
                     raw["path"], where=where, field="path", allow_glob=True
                 )
-            elif kind == "file_changed":
+            elif kind != "docs_updated":
                 raise ContractError(f"{where}: 'path' is required for kind '{kind}'")
-        elif kind in {"file_exists", "symbol_defined"}:
+        elif kind in {"file_exists", "symbol_defined", "symbol_removed", "signature_changed", "api_compatible"}:
             if "path" not in raw:
                 raise ContractError(f"{where}: 'path' is required for kind '{kind}'")
             kwargs["path"] = _validate_rel_pattern(
                 raw["path"], where=where, field="path", allow_glob=False
             )
-            if kind == "symbol_defined":
+            if kind in {"symbol_defined", "symbol_removed", "signature_changed"}:
                 symbol = raw.get("symbol")
                 if not isinstance(symbol, str) or not _SYMBOL_RE.match(symbol):
                     raise ContractError(f"{where}: 'symbol' must be a simple identifier")
                 kwargs["symbol"] = symbol
+        elif kind == "content_changed":
+            if "path" not in raw:
+                raise ContractError(f"{where}: 'path' is required for kind 'content_changed'")
+            kwargs["path"] = _validate_rel_pattern(raw["path"], where=where, field="path", allow_glob=False)
+            pattern = raw.get("pattern")
+            if not isinstance(pattern, str) or not pattern or len(pattern) > 256:
+                raise ContractError(f"{where}: 'pattern' must be a non-empty string (<= 256 chars)")
+            kwargs["pattern"] = pattern
+        elif kind == "scope_respected":
+            kwargs["allowed_paths"] = _validate_pattern_list(
+                raw.get("allowed_paths"), where=where, field="allowed_paths"
+            )
+            kwargs["forbidden_paths"] = _validate_pattern_list(
+                raw.get("forbidden_paths"), where=where, field="forbidden_paths"
+            )
+            if not kwargs["allowed_paths"] and not kwargs["forbidden_paths"]:
+                raise ContractError(f"{where}: 'scope_respected' requires allowed_paths and/or forbidden_paths")
+        elif kind == "dependency_changed":
+            if "path" not in raw:
+                raise ContractError(f"{where}: 'path' is required for kind 'dependency_changed'")
+            kwargs["path"] = _validate_rel_pattern(raw["path"], where=where, field="path", allow_glob=False)
+            pkg = raw.get("package")
+            if not isinstance(pkg, str) or not pkg.strip() or len(pkg) > 128:
+                raise ContractError(f"{where}: 'package' must be a non-empty package name")
+            kwargs["package"] = pkg.strip()
+        elif kind == "config_changed":
+            if "path" not in raw:
+                raise ContractError(f"{where}: 'path' is required for kind 'config_changed'")
+            kwargs["path"] = _validate_rel_pattern(raw["path"], where=where, field="path", allow_glob=False)
+            key = raw.get("key")
+            if not isinstance(key, str) or not key.strip() or len(key) > 200:
+                raise ContractError(f"{where}: 'key' must be a non-empty config key")
+            kwargs["config_key"] = key.strip()
         elif kind == "test_passes":
             command = raw.get("command")
             if (
@@ -308,20 +417,55 @@ def parse_contract(data: dict, *, source: str = "contract") -> Contract:
                     f"{where}: 'timeout' must be an integer between 1 and {MAX_COMMAND_TIMEOUT}"
                 )
             kwargs["timeout"] = timeout
+            if "min_tests" in raw:
+                mt = raw["min_tests"]
+                if isinstance(mt, bool) or not isinstance(mt, int) or mt < 1:
+                    raise ContractError(f"{where}: 'min_tests' must be a positive integer")
+                kwargs["min_tests"] = mt
+            if "test_name" in raw:
+                tn = raw["test_name"]
+                if not isinstance(tn, str) or not tn.strip():
+                    raise ContractError(f"{where}: 'test_name' must be a non-empty string")
+                kwargs["test_name"] = tn.strip()
+            if "report_path" in raw:
+                kwargs["report_path"] = _validate_rel_pattern(
+                    raw["report_path"], where=where, field="report_path", allow_glob=False
+                )
+            if "report_format" in raw:
+                rf = raw["report_format"]
+                if rf not in ("auto", "junit", "junit-xml", "tap"):
+                    raise ContractError(f"{where}: invalid report_format {rf!r}")
+                kwargs["report_format"] = rf
+            if "require_structured" in raw:
+                if not isinstance(raw["require_structured"], bool):
+                    raise ContractError(f"{where}: 'require_structured' must be a boolean")
+                kwargs["require_structured"] = raw["require_structured"]
+            if "allow_empty" in raw:
+                if not isinstance(raw["allow_empty"], bool):
+                    raise ContractError(f"{where}: 'allow_empty' must be a boolean")
+                kwargs["allow_empty"] = raw["allow_empty"]
         elif kind == "no_findings":
             severity = raw.get("severity", "error")
             if severity not in ("error", "warning", "info"):
                 raise ContractError(f"{where}: 'severity' must be error, warning or info")
             kwargs["severity"] = severity
+
         claims.append(ClaimSpec(**kwargs))  # type: ignore[arg-type]
 
     if not any(claim.required for claim in claims):
         raise ContractError(f"{source}: at least one required claim is needed for a verdict")
+    canonical_sha = hashlib.sha256(
+        json.dumps(data, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str).encode("utf-8")
+    ).hexdigest()
     return Contract(
         id=task_id.strip(),
         title=" ".join(title.split()),
         description=" ".join(description.split()),
         claims=tuple(claims),
+        schema=schema_val,
+        allowed_paths=scope_allowed,
+        forbidden_paths=scope_forbidden,
+        sha256=canonical_sha,
     )
 
 
@@ -349,6 +493,9 @@ def load_contract(path: Path) -> Contract:
         title=contract.title,
         description=contract.description,
         claims=contract.claims,
+        schema=contract.schema,
+        allowed_paths=contract.allowed_paths,
+        forbidden_paths=contract.forbidden_paths,
         path=path,
         sha256=hashlib.sha256(raw_bytes).hexdigest(),
     )
@@ -358,21 +505,30 @@ class _EngineReader:
     def __init__(self, root: Path) -> None:
         self.root = root
         self._cache: dict[str, str | None] = {}
+        self._head_cache: dict[str, str | None] = {}
 
     def read(self, rel: str) -> str | None:
         if rel in self._cache:
             return self._cache[rel]
+        data = safe_read_bytes(self.root, rel, max_bytes=MAX_OUTPUT_TEXT)
         text: str | None = None
-        target = repo_path(self.root, rel)
-        if target is not None:
-            try:
-                if target.is_file() and target.stat().st_size <= MAX_OUTPUT_TEXT:
-                    data = target.read_bytes()
-                    if b"\0" not in data[:8000]:
-                        text = data.decode("utf-8", errors="replace")
-            except OSError:
-                text = None
+        if data is not None and b"\0" not in data[:8000]:
+            text = data.decode("utf-8", errors="replace")
         self._cache[rel] = text
+        return text
+
+    def read_head(self, rel: str) -> str | None:
+        if rel in self._head_cache:
+            return self._head_cache[rel]
+        text: str | None = None
+        if head_commit(self.root) is not None:
+            try:
+                out = run_git(self.root, ["show", f"HEAD:{posix(rel)}"])
+                if len(out) <= MAX_OUTPUT_TEXT and b"\0" not in out[:8000]:
+                    text = out.decode("utf-8", errors="replace")
+            except Exception:
+                text = None
+        self._head_cache[rel] = text
         return text
 
     def exists(self, rel: str) -> bool:
@@ -414,7 +570,9 @@ def _check_symbol_defined(claim: ClaimSpec, reader: _EngineReader) -> ClaimResul
     text = reader.read(path)
     if text is None:
         return _result(
-            claim, "refuted", "file is missing, binary, oversized or outside the repository",
+            claim,
+            "refuted",
+            "file is missing, binary, oversized or outside the repository",
             {"kind": "symbol", "path": path, "symbol": symbol, "found": False},
         )
     ext = suffix(path)
@@ -463,13 +621,225 @@ def _check_symbol_defined(claim: ClaimSpec, reader: _EngineReader) -> ClaimResul
     )
 
 
-def _check_test_passes(claim: ClaimSpec, root: Path, run_checks: bool) -> ClaimResult:
+def _check_symbol_removed(claim: ClaimSpec, reader: _EngineReader) -> ClaimResult:
+    path = claim.path or ""
+    symbol = claim.symbol or ""
+    ext = suffix(path)
+    current = reader.read(path)
+    old = reader.read_head(path)
+    if ext in {".py", ".pyi"}:
+        still_present = False
+        if current is not None:
+            parsed = astpy.parse_source(current)
+            if parsed.tree is None:
+                return _result(
+                    claim,
+                    "refuted",
+                    "current Python file failed to parse",
+                    {"kind": "ast", "path": path, "symbol": symbol},
+                )
+            still_present = symbol in astpy.defined_symbols(parsed.tree)
+        was_present = False
+        if old is not None:
+            parsed_old = astpy.parse_source(old)
+            if parsed_old.tree is not None:
+                was_present = symbol in astpy.defined_symbols(parsed_old.tree)
+        if still_present:
+            return _result(
+                claim,
+                "refuted",
+                f"symbol '{symbol}' is still defined in '{path}'",
+                {"kind": "ast", "path": path, "symbol": symbol, "still_present": True},
+            )
+        if not was_present and current is None:
+            return _result(
+                claim,
+                "unverified",
+                f"cannot confirm prior existence of '{symbol}' in '{path}'",
+                {"kind": "ast", "path": path, "symbol": symbol, "was_present": False},
+            )
+        return _result(
+            claim,
+            "verified",
+            f"symbol '{symbol}' is absent from '{path}'",
+            {"kind": "ast", "path": path, "symbol": symbol, "was_present": was_present},
+        )
+    if supports_symbol_extraction(path):
+        still_present = current is not None and symbol in defined_symbols_in_text(path, current)
+        return _result(
+            claim,
+            "refuted" if still_present else "verified",
+            f"symbol '{symbol}' {'still found' if still_present else 'absent'} by line-pattern extractor",
+            {"kind": "line-pattern", "path": path, "symbol": symbol, "still_present": still_present},
+        )
+    return _result(
+        claim,
+        "unverified",
+        f"no symbol extractor is available for '{ext or 'extensionless'}' files",
+        {"kind": "unsupported", "path": path, "symbol": symbol},
+    )
+
+
+def _check_signature_or_api(claim: ClaimSpec, reader: _EngineReader) -> ClaimResult:
+    path = claim.path or ""
+    ext = suffix(path)
+    if ext not in {".py", ".pyi"}:
+        return _result(
+            claim,
+            "unverified",
+            f"AST signature/API analysis is available for Python only (got '{ext or 'extensionless'}')",
+            {"kind": "unsupported", "path": path},
+        )
+    old_text = reader.read_head(path)
+    new_text = reader.read(path)
+    if old_text is None or new_text is None:
+        return _result(
+            claim,
+            "unverified",
+            "both HEAD and working-tree versions of the Python file are needed for API comparison",
+            {"kind": "ast", "path": path},
+        )
+    old_parsed = astpy.parse_source(old_text)
+    new_parsed = astpy.parse_source(new_text)
+    if old_parsed.tree is None or new_parsed.tree is None:
+        return _result(
+            claim,
+            "refuted",
+            "Python source failed to parse for signature/API comparison",
+            {"kind": "ast", "path": path},
+        )
+
+    if claim.kind == "signature_changed":
+        target = claim.symbol or ""
+        old_sigs = astpy.function_signatures(old_parsed.tree)
+        new_sigs = astpy.function_signatures(new_parsed.tree)
+        if target not in new_sigs:
+            return _result(
+                claim,
+                "refuted",
+                f"function '{target}' is missing in current '{path}'",
+                {"kind": "ast", "path": path, "symbol": target},
+            )
+        if target not in old_sigs:
+            return _result(
+                claim,
+                "verified",
+                f"function '{target}' was added with signature in '{path}'",
+                {"kind": "ast", "path": path, "symbol": target, "changed": True},
+            )
+        changed = old_sigs[target].normalized() != new_sigs[target].normalized()
+        return _result(
+            claim,
+            "verified" if changed else "refuted",
+            f"function '{target}' signature {'changed' if changed else 'did not change'}",
+            {"kind": "ast", "path": path, "symbol": target, "changed": changed},
+        )
+
+    breaking = astpy.check_python_api_compatibility(old_parsed.tree, new_parsed.tree)
+    return _result(
+        claim,
+        "verified" if not breaking else "refuted",
+        "public Python API preserved" if not breaking else "; ".join(breaking[:3]),
+        {"kind": "ast", "path": path, "breaking_changes": breaking},
+    )
+
+
+def _check_dependency_changed(claim: ClaimSpec, reader: _EngineReader, report: "Report") -> ClaimResult:
+    path = claim.path or ""
+    pkg = (claim.package or "").lower()
+    change = next((item for item in report.changes.files if item.path == path), None)
+    if change is None:
+        return _result(
+            claim,
+            "refuted",
+            f"manifest '{path}' did not change",
+            {"kind": "dependency", "path": path, "package": pkg, "matched": False},
+        )
+    pat = re.compile(rf"(?<![\w.-]){re.escape(pkg)}(?![\w.-])", re.IGNORECASE)
+    hit_added = any(pat.search(line.text) for line in change.added)
+    hit_removed = any(pat.search(line.text) for line in change.removed)
+    matched = hit_added or hit_removed
+    return _result(
+        claim,
+        "verified" if matched else "refuted",
+        f"dependency '{claim.package}' {'changed' if matched else 'not touched'} in '{path}' diff",
+        {
+            "kind": "dependency",
+            "path": path,
+            "package": claim.package,
+            "added_hit": hit_added,
+            "removed_hit": hit_removed,
+        },
+    )
+
+
+def _lookup_dotted(obj: object, dotted_key: str) -> tuple[bool, object]:
+    cur = obj
+    for part in dotted_key.split("."):
+        if isinstance(cur, dict) and part in cur:
+            cur = cur[part]
+        else:
+            return False, None
+    return True, cur
+
+
+def _check_config_changed(claim: ClaimSpec, reader: _EngineReader) -> ClaimResult:
+    path = claim.path or ""
+    key = claim.config_key or ""
+    ext = suffix(path)
+    if ext not in {".toml", ".json"}:
+        return _result(
+            claim,
+            "unverified",
+            f"structural config comparison supports .toml and .json only (got '{ext or 'none'}')",
+            {"kind": "unsupported", "path": path, "key": key},
+        )
+    cur_text = reader.read(path)
+    old_text = reader.read_head(path)
+    if cur_text is None:
+        return _result(
+            claim,
+            "refuted",
+            f"config file '{path}' is missing or unreadable",
+            {"kind": "config", "path": path, "key": key},
+        )
+    loader = tomllib.loads if ext == ".toml" else json.loads
+    try:
+        cur_data = loader(cur_text)
+        old_data = loader(old_text) if old_text is not None else {}
+    except Exception as exc:
+        return _result(
+            claim,
+            "refuted",
+            f"config file '{path}' failed to parse ({type(exc).__name__})",
+            {"kind": "config", "path": path, "key": key},
+        )
+    found_new, val_new = _lookup_dotted(cur_data, key)
+    found_old, val_old = _lookup_dotted(old_data, key)
+    changed = (found_new != found_old) or (found_new and val_new != val_old)
+    return _result(
+        claim,
+        "verified" if changed else "refuted",
+        f"config key '{key}' {'changed' if changed else 'did not change'} in '{path}'",
+        {"kind": "config", "path": path, "key": key, "changed": changed, "present": found_new},
+    )
+
+
+def _check_test_passes(
+    claim: ClaimSpec,
+    root: Path,
+    run_checks: bool,
+    *,
+    policy: "TrustedPolicy | None" = None,
+    require_sandbox: bool = False,
+) -> ClaimResult:
     command = list(claim.command)
     base_evidence: dict[str, object] = {
         "kind": "command",
         "command": command,
         "timeout_seconds": claim.timeout,
         "executed": False,
+        "report_source": "none",
     }
     if not run_checks:
         return _result(
@@ -478,52 +848,148 @@ def _check_test_passes(claim: ClaimSpec, root: Path, run_checks: bool) -> ClaimR
             "command execution not permitted; re-run with --run-checks to execute contract checks",
             base_evidence,
         )
-    executable = command[0]
-    if os.path.sep in executable or (os.path.altsep and os.path.altsep in executable):
-        # Relative executable paths must stay inside the repository.
-        if not os.path.isabs(executable) and repo_path(root, executable.replace("\\", "/")) is None:
-            return _result(
-                claim,
-                "unverified",
-                "relative executable path escapes the repository",
-                base_evidence,
-            )
-    try:
-        proc = subprocess.run(
-            command,
-            cwd=str(root),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            shell=False,
-            timeout=claim.timeout,
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
+    if policy is not None and policy.active and not policy.allow_execution:
         return _result(
             claim,
-            "refuted",
-            f"command timed out after {claim.timeout}s",
-            {**base_evidence, "executed": True, "exit_code": None, "timed_out": True},
+            "unverified",
+            "execution blocked by trusted policy (allow_execution = false)",
+            base_evidence,
         )
-    except (FileNotFoundError, PermissionError, OSError) as exc:
+
+    exec_policy = ExecutionPolicy(
+        allow_execution=True,
+        require_sandbox=require_sandbox or bool(policy and policy.active and policy.require_sandbox),
+        timeout_seconds=claim.timeout,
+        allowed_command_prefixes=policy.allowed_commands if (policy and policy.active) else (),
+    )
+
+    try:
+        evidence = run_and_collect_test_evidence(
+            command,
+            root,
+            exec_policy,
+            report_path=claim.report_path,
+            report_format=claim.report_format,
+        )
+    except ExecutionSecurityError as exc:
+        msg = clean_inline(exc)
+        return _result(claim, "unverified", msg, base_evidence)
+    except FileNotFoundError as exc:
         return _result(
             claim,
             "unverified",
             f"command could not be started ({type(exc).__name__})",
             {**base_evidence, "exit_code": None, "timed_out": False},
         )
-    passed = proc.returncode == 0
+    except (PermissionError, OSError) as exc:
+        return _result(
+            claim,
+            "unverified",
+            f"command could not be started ({type(exc).__name__})",
+            {**base_evidence, "exit_code": None, "timed_out": False},
+        )
+
+    if evidence.get("timed_out"):
+        return _result(
+            claim,
+            "refuted",
+            f"command timed out after {claim.timeout}s",
+            evidence,
+        )
+
+    exit_code = evidence.get("exit_code")
+    if evidence.get("malformed_report"):
+        return _result(claim, "refuted", str(evidence["malformed_report"]), evidence)
+    if evidence.get("stale_report"):
+        return _result(
+            claim,
+            "refuted",
+            f"test report '{claim.report_path}' was not updated by command execution (stale report)",
+            evidence,
+        )
+    if evidence.get("contradictory"):
+        return _result(
+            claim,
+            "refuted",
+            "test execution returned exit 0 despite recorded failing/error tests",
+            evidence,
+        )
+    if exit_code != 0:
+        return _result(
+            claim,
+            "refuted",
+            f"command exited with status {exit_code}",
+            evidence,
+        )
+
+    need_structured = claim.require_structured or bool(policy and policy.active and policy.require_structured_tests)
+    if need_structured and evidence.get("report_source") == "exit_code_only":
+        return _result(
+            claim,
+            "unverified",
+            "structured test report required, but command produced exit code only",
+            evidence,
+        )
+
+    if evidence.get("empty_suite") and not claim.allow_empty:
+        return _result(
+            claim,
+            "refuted",
+            "command ran 0 tests (empty test suite rejected)",
+            evidence,
+        )
+
+    min_req = claim.min_tests
+    if policy and policy.active and policy.min_tests is not None:
+        min_req = max(min_req or 0, policy.min_tests)
+    executed_count = evidence.get("tests_executed")
+    if min_req is not None:
+        if not isinstance(executed_count, int):
+            return _result(
+                claim,
+                "unverified",
+                f"minimum {min_req} executed test(s) required, but test count could not be determined",
+                evidence,
+            )
+        if executed_count < min_req:
+            return _result(
+                claim,
+                "refuted",
+                f"executed {executed_count} test(s), fewer than required minimum {min_req}",
+                evidence,
+            )
+
+    if claim.test_name:
+        cases = evidence.get("test_cases") or []
+        matching = [
+            c for c in cases  # type: ignore[union-attr]
+            if isinstance(c, dict) and claim.test_name in str(c.get("name", ""))
+        ]
+        if not cases:
+            return _result(
+                claim,
+                "unverified",
+                f"test '{claim.test_name}' requires structured case names (e.g. JUnit XML / TAP)",
+                evidence,
+            )
+        if not matching or any(c.get("status") != "passed" for c in matching):
+            return _result(
+                claim,
+                "refuted",
+                f"declared test '{claim.test_name}' did not pass in structured report",
+                evidence,
+            )
+
+    summary_suffix = (
+        f" ({executed_count} test(s) executed)"
+        if isinstance(executed_count, int)
+        else ""
+    )
     return _result(
         claim,
-        "verified" if passed else "refuted",
-        f"command exited with status {proc.returncode}",
-        {
-            **base_evidence,
-            "executed": True,
-            "exit_code": proc.returncode,
-            "timed_out": False,
-        },
+        "verified",
+        f"command exited with status 0{summary_suffix}",
+        evidence,
     )
 
 
@@ -533,6 +999,8 @@ def verify_contract(
     report: "Report",
     *,
     run_checks: bool = False,
+    policy: "TrustedPolicy | None" = None,
+    require_sandbox: bool = False,
 ) -> VerificationResult:
     """Evaluate every claim in ``contract`` against the repository and scan report."""
 
@@ -551,6 +1019,52 @@ def verify_contract(
                     {"kind": "change-set", "path": claim.path, "matched": matched},
                 )
             )
+        elif claim.kind == "file_removed":
+            removed = sorted(
+                change.old_path or change.path
+                for change in report.changes.files
+                if (change.is_deleted or (change.status == "renamed" and change.old_path))
+                and _glob_match(change.old_path or change.path, claim.path)
+            )
+            results.append(
+                _result(
+                    claim,
+                    "verified" if removed else "refuted",
+                    f"{len(removed)} removed path(s) match '{claim.path}'",
+                    {"kind": "change-set", "path": claim.path, "removed": removed},
+                )
+            )
+        elif claim.kind == "file_unchanged":
+            modified = sorted(path for path in touched if _glob_match(path, claim.path))
+            results.append(
+                _result(
+                    claim,
+                    "verified" if not modified else "refuted",
+                    f"paths matching '{claim.path}' unchanged"
+                    if not modified
+                    else f"{len(modified)} unexpected change(s) match '{claim.path}'",
+                    {"kind": "change-set", "path": claim.path, "modified": modified},
+                )
+            )
+        elif claim.kind == "scope_respected":
+            allowed = claim.allowed_paths
+            forbidden = claim.forbidden_paths
+            violations = []
+            for path in sorted(touched):
+                if forbidden and any(fnmatch.fnmatch(path, pat) for pat in forbidden):
+                    violations.append(f"forbidden:{path}")
+                elif allowed and not any(fnmatch.fnmatch(path, pat) for pat in allowed):
+                    violations.append(f"out_of_scope:{path}")
+            results.append(
+                _result(
+                    claim,
+                    "verified" if not violations else "refuted",
+                    "all changed paths respect declared scope"
+                    if not violations
+                    else f"{len(violations)} out-of-scope change(s) ({violations[0]})",
+                    {"kind": "scope", "violations": violations},
+                )
+            )
         elif claim.kind == "file_exists":
             path = claim.path or ""
             exists = reader.exists(path)
@@ -562,10 +1076,53 @@ def verify_contract(
                     {"kind": "repository", "path": path, "exists": exists},
                 )
             )
+        elif claim.kind == "content_changed":
+            path = claim.path or ""
+            pat_str = claim.pattern or ""
+            change = next((item for item in report.changes.files if item.path == path), None)
+            if change is None or change.is_deleted:
+                results.append(
+                    _result(
+                        claim,
+                        "refuted",
+                        f"file '{path}' has no non-deleted diff changes",
+                        {"kind": "content", "path": path, "matched": False},
+                    )
+                )
+            else:
+                try:
+                    compiled = re.compile(pat_str)
+                    matched = any(compiled.search(line.text) for line in change.added)
+                except re.error:
+                    matched = any(pat_str in line.text for line in change.added)
+                results.append(
+                    _result(
+                        claim,
+                        "verified" if matched else "refuted",
+                        f"added lines in '{path}' {'match' if matched else 'do not match'} expected pattern",
+                        {"kind": "content", "path": path, "matched": matched},
+                    )
+                )
         elif claim.kind == "symbol_defined":
             results.append(_check_symbol_defined(claim, reader))
+        elif claim.kind == "symbol_removed":
+            results.append(_check_symbol_removed(claim, reader))
+        elif claim.kind in {"signature_changed", "api_compatible"}:
+            results.append(_check_signature_or_api(claim, reader))
+        elif claim.kind == "dependency_changed":
+            results.append(_check_dependency_changed(claim, reader, report))
+        elif claim.kind == "config_changed":
+            results.append(_check_config_changed(claim, reader))
         elif claim.kind == "test_passes":
-            results.append(_check_test_passes(claim, root, run_checks))
+            results.append(
+                _check_test_passes(
+                    claim,
+                    root,
+                    run_checks,
+                    policy=policy,
+                    require_sandbox=require_sandbox,
+                )
+            )
         elif claim.kind == "docs_updated":
             matched = sorted(
                 path
@@ -680,13 +1237,13 @@ def render_agent_text(result: VerificationResult, *, color: bool = False) -> str
 
 
 def render_agent_markdown(result: VerificationResult) -> str:
-    from .render import _md_code, _md_text
+    from .render import _md_table_code, _md_text
 
     label = result.verdict.upper()
     lines = [
         "# ctxproof agent verification",
         "",
-        f"**Verdict:** `{label}` \u00b7 **Contract:** {_md_code(result.contract_id)} "
+        f"**Verdict:** `{label}` \u00b7 **Contract:** {_md_table_code(result.contract_id)} "
         f"\u00b7 **Digest:** `{result.contract_sha256[:16]}`",
         "",
     ]
@@ -700,15 +1257,15 @@ def render_agent_markdown(result: VerificationResult) -> str:
     )
     for claim in result.claims:
         lines.append(
-            f"| {_md_code(claim.id)} | {_md_text(claim.kind)} "
-            f"| {'yes' if claim.required else 'no'} | {_md_code(claim.status)} "
+            f"| {_md_table_code(claim.id)} | {_md_text(claim.kind)} "
+            f"| {'yes' if claim.required else 'no'} | {_md_table_code(claim.status)} "
             f"| {_md_text(claim.reason)} |"
         )
     lines.append("")
     lines.append("## Claim statements")
     lines.append("")
     for claim in result.claims:
-        lines.append(f"- {_md_code(claim.id)}: {_md_text(claim.statement)}")
+        lines.append(f"- {_md_table_code(claim.id)}: {_md_text(claim.statement)}")
     lines.append("")
     counts = result.counts
     lines.append(
@@ -719,8 +1276,6 @@ def render_agent_markdown(result: VerificationResult) -> str:
 
 
 def render_agent_json(result: VerificationResult) -> str:
-    import json
-
     payload = {
         "tool": "ctxproof",
         "version": __version__,

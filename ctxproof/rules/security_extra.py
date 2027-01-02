@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import re
 
-from ..paths import is_code_path, is_doc_path, is_test_path
+from .. import astpy
+from ..paths import is_code_path, is_doc_path, is_test_path, suffix
 from . import make
 
 _COMMENT_PREFIXES = ("#", "//", "/*", "*", "--")
+_PYTHON_SUFFIXES = frozenset({".py", ".pyi"})
 
-# (label, detail, pattern) — matched literally, the source line is never echoed.
+# (label, detail, pattern) — matched literally on non-Python code lines (and unparseable Python fallback).
 _DANGEROUS_PATTERNS: tuple[tuple[str, str, re.Pattern[str]], ...] = (
     (
         "dynamic code evaluation",
@@ -94,11 +96,34 @@ def _scannable(change) -> bool:
     )
 
 
+def _python_ast_hits_for_rule(ctx, change, target_rule: str) -> list[tuple[str, int]] | None:
+    """Return AST-verified ``(message, line)`` hits for Python files, or ``None`` if unparseable."""
+
+    text = ctx.read_text(change.path)
+    if text is None:
+        return None
+    info = ctx.python_analysis(change.path, text)
+    if not info.get("ok"):
+        return None
+    added_lines = {line.number for line in change.added}
+    return [
+        (str(msg), int(line))
+        for rule_id, msg, line in info.get("security_hits", [])
+        if rule_id == target_rule and (int(line) in added_lines or change.status == "added")
+    ]
+
+
 def check_sec001(ctx) -> list:
     findings = []
     for change in ctx.changed_files:
         if not _scannable(change):
             continue
+        if suffix(change.path) in _PYTHON_SUFFIXES:
+            ast_hits = _python_ast_hits_for_rule(ctx, change, "SEC001")
+            if ast_hits is not None:
+                for message, line_no in ast_hits:
+                    findings.append(make("SEC001", message, file=change.path, line=line_no))
+                continue
         for line in change.added:
             text = line.text
             if not text.strip() or _is_comment_line(text):
@@ -122,6 +147,12 @@ def check_sec002(ctx) -> list:
     for change in ctx.changed_files:
         if not _scannable(change):
             continue
+        if suffix(change.path) in _PYTHON_SUFFIXES:
+            ast_hits = _python_ast_hits_for_rule(ctx, change, "SEC002")
+            if ast_hits is not None:
+                for message, line_no in ast_hits:
+                    findings.append(make("SEC002", message, file=change.path, line=line_no))
+                continue
         for line in change.added:
             text = line.text
             if not text.strip() or _is_comment_line(text):

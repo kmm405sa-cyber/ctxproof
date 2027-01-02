@@ -90,7 +90,13 @@ def _display_location(finding) -> str:
 # --------------------------------------------------------------------------- text
 
 
-def render_text(report: Report, color: bool = False) -> str:
+def render_text(
+    report: Report,
+    color: bool = False,
+    *,
+    quiet: bool = False,
+    verbose: bool = False,
+) -> str:
     """Render a terminal-friendly report, optionally with ANSI styling."""
 
     lines: list[str] = []
@@ -115,34 +121,67 @@ def render_text(report: Report, color: bool = False) -> str:
     meta("Changes", changes_value)
     if report.profile != "default":
         meta("Profile", clean_inline(report.profile))
+    coverage = report.analysis.get("coverage") if isinstance(report.analysis, dict) else None
+    if isinstance(coverage, dict) and coverage.get("coverage_complete") is False:
+        meta("Coverage", "INCOMPLETE (resource budget limit reached)", value_style=("bright_yellow", "bold"))
     lines.append("")
 
-    if not report.findings:
-        lines.append(
-            "  "
-            + _style("No findings.", "bright_green", "bold", color=color)
-            + " This change passes every enabled rule."
-        )
-        lines.append("")
-    else:
-        locations = [_display_location(finding) for finding in report.findings]
-        location_width = min(max(len(loc) for loc in locations), 42)
-
-        for finding, location in zip(report.findings, locations):
-            label = SEVERITY_LABEL[finding.severity]
-            badge = _style(label.ljust(5), *_SEVERITY_STYLE[finding.severity], color=color)
-            rule_id = _style(finding.rule.ljust(6), "dim", color=color)
-            heading = _style(clean_inline(finding.title), "bold", color=color)
-            lines.append(f"  {badge}  {rule_id}  {heading}")
-
-            location_text = _style(location, "cyan", color=color)
-            gap = " " * (location_width - len(location) + 2) if len(location) <= location_width else "  "
-            lines.append(f"    {location_text}{gap}{clean_inline(finding.message)}")
-            fix_label = _style("fix", "dim", color=color)
+    if not quiet:
+        if not report.findings:
             lines.append(
-                f"    {fix_label}  {_style(clean_inline(finding.fix), 'gray', color=color)}"
+                "  "
+                + _style("No findings.", "bright_green", "bold", color=color)
+                + " This change passes every enabled rule."
             )
             lines.append("")
+        else:
+            locations = [_display_location(finding) for finding in report.findings]
+            location_width = min(max(len(loc) for loc in locations), 42)
+
+            for finding, location in zip(report.findings, locations):
+                label = SEVERITY_LABEL[finding.severity]
+                badge = _style(label.ljust(5), *_SEVERITY_STYLE[finding.severity], color=color)
+                rule_id = _style(finding.rule.ljust(6), "dim", color=color)
+                heading = _style(clean_inline(finding.title), "bold", color=color)
+                lines.append(f"  {badge}  {rule_id}  {heading}")
+
+                location_text = _style(location, "cyan", color=color)
+                gap = " " * (location_width - len(location) + 2) if len(location) <= location_width else "  "
+                lines.append(f"    {location_text}{gap}{clean_inline(finding.message)}")
+                fix_label = _style("fix", "dim", color=color)
+                lines.append(
+                    f"    {fix_label}  {_style(clean_inline(finding.fix), 'gray', color=color)}"
+                )
+                if verbose:
+                    detail_meta = (
+                        f"confidence={finding.confidence} category={finding.category} "
+                        f"fingerprint={finding.fingerprint}"
+                    )
+                    lines.append(f"    {_style(detail_meta, 'dim', color=color)}")
+                lines.append("")
+
+    rules_failed = report.analysis.get("rules_failed") if isinstance(report.analysis, dict) else None
+    if isinstance(rules_failed, list) and rules_failed:
+        lines.append(f"  {_style('Rule failures', 'bright_yellow', 'bold', color=color)}")
+        for item in rules_failed:
+            if isinstance(item, dict):
+                lines.append(f"    - {clean_inline(item.get('rule'))}: {clean_inline(item.get('error'))}")
+        lines.append("")
+
+    policy_info = report.analysis.get("policy") if isinstance(report.analysis, dict) else None
+    policy_failed = (
+        isinstance(policy_info, dict)
+        and policy_info.get("external_policy_applied")
+        and not policy_info.get("passed", True)
+    )
+    if policy_failed and isinstance(policy_info, dict):
+        lines.append(f"  {_style('Policy violations', 'bright_red', 'bold', color=color)}")
+        for viol in policy_info.get("violations", []):
+            if isinstance(viol, dict):
+                lines.append(
+                    f"    - [{clean_inline(viol.get('code'))}] {clean_inline(viol.get('message'))}"
+                )
+        lines.append("")
 
     footer_rule = _style("\u2500" * 68, "dim", color=color)
     lines.append(f"  {footer_rule}")
@@ -160,19 +199,26 @@ def render_text(report: Report, color: bool = False) -> str:
     risk_level = str(assessment["level"])
     risk_text = _style(risk_level, _RISK_STYLE[risk_level], "bold", color=color)
     risk_line = f"{risk_text} {assessment['score']}/100 \u2014 {describe_assessment(assessment)}"
-    lines.append(f"  {_style('Risk', 'bold', color=color)}      {risk_line}")
+    lines.append(f"  {_style('Risk', 'bold', color=color)}     {risk_line}")
 
     grade = report.grade
     score_text = f"{report.score}/100 ({grade})"
     score_colored = _style(score_text, _GRADE_STYLE[grade], "bold", color=color)
-    result_label = "PASS" if not report.failed else "FAIL"
-    result_color = "bright_green" if not report.failed else "bright_red"
+    overall_failed = report.failed or bool(policy_failed)
+    result_label = "PASS" if not overall_failed else "FAIL"
+    result_color = "bright_green" if not overall_failed else "bright_red"
     result_text = _style(result_label, result_color, "bold", color=color)
     threshold = _style(f"(fail-on: {report.fail_on})", "dim", color=color)
     lines.append(
         f"  {_style('Score', 'bold', color=color)}    {score_colored}   "
         f"{_style('Result', 'bold', color=color)}  {result_text} {threshold}"
     )
+    if verbose and isinstance(coverage, dict):
+        lines.append(
+            f"  {_style('Coverage', 'dim', color=color)} "
+            f"complete={coverage.get('coverage_complete', True)} "
+            f"events={len(coverage.get('limit_events', []))}"
+        )
     return "\n".join(lines) + "\n"
 
 
@@ -218,10 +264,22 @@ def _md_code(text: object) -> str:
     return f"{fence}{cleaned}{fence}"
 
 
+def _md_table_code(text: object) -> str:
+    """Wrap untrusted text in a Markdown code span safe inside GFM table cells."""
+
+    return _md_code(text).replace("|", "\\|")
+
+
 def render_markdown(report: Report) -> str:
     """Render a Markdown report suitable for PR comments and job summaries."""
 
-    result_label = "FAIL" if report.failed else "PASS"
+    policy_info = report.analysis.get("policy") if isinstance(report.analysis, dict) else None
+    policy_failed = (
+        isinstance(policy_info, dict)
+        and policy_info.get("external_policy_applied")
+        and not policy_info.get("passed", True)
+    )
+    result_label = "FAIL" if (report.failed or policy_failed) else "PASS"
     assessment = report.assessment()
     lines = [
         "# ctxproof report",
@@ -232,18 +290,19 @@ def render_markdown(report: Report) -> str:
         "",
         "| Metric | Value |",
         "|---|---|",
-        f"| Repository | {_md_code(report.repository)} |",
+        f"| Repository | {_md_table_code(report.repository)} |",
         f"| Diff | {_md_text(report.label)} |",
-        f"| Profile | {_md_code(report.profile)} |",
+        f"| Profile | {_md_table_code(report.profile)} |",
         f"| Files changed | {report.changes.files_changed} |",
         f"| Lines changed | +{report.changes.added} / -{report.changes.removed} |",
         f"| Findings | {_summary_counts(report)} |",
         f"| Suppressed | {len(report.suppressed)} |",
         f"| Risk | {_md_text(describe_assessment(assessment))} |",
-        "",
-        "## Findings",
-        "",
     ]
+    coverage = report.analysis.get("coverage") if isinstance(report.analysis, dict) else None
+    if isinstance(coverage, dict) and coverage.get("coverage_complete") is False:
+        lines.append("| Coverage | **incomplete** (resource budget limit reached) |")
+    lines.extend(["", "## Findings", ""])
     if not report.findings:
         lines.append("No findings. Every enabled rule passed.")
         lines.append("")
@@ -284,10 +343,23 @@ def render_markdown(report: Report) -> str:
         for item in report.suppressed:
             finding = item.finding
             lines.append(
-                f"| `{finding.rule}` | {_md_code(_display_location(finding))} "
+                f"| `{finding.rule}` | {_md_table_code(_display_location(finding))} "
                 f"| {_md_text(item.source)} | {_md_text(item.reason)} "
                 f"| `{finding.fingerprint}` |"
             )
+        lines.append("")
+    rules_failed = report.analysis.get("rules_failed") if isinstance(report.analysis, dict) else None
+    if isinstance(rules_failed, list) and rules_failed:
+        lines.extend(["## Rule failures", ""])
+        for item in rules_failed:
+            if isinstance(item, dict):
+                lines.append(f"- `{clean_inline(item.get('rule'))}`: {_md_text(item.get('error'))}")
+        lines.append("")
+    if policy_failed and isinstance(policy_info, dict):
+        lines.extend(["## Policy violations", ""])
+        for viol in policy_info.get("violations", []):
+            if isinstance(viol, dict):
+                lines.append(f"- `{clean_inline(viol.get('code'))}`: {_md_text(viol.get('message'))}")
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 
@@ -341,7 +413,7 @@ def render_sarif(report: Report) -> str:
                 "fingerprint": finding.fingerprint,
             },
         }
-        if finding.file is not None:
+        if finding.file:
             physical: dict = {
                 "artifactLocation": {"uri": quote(clean_inline(finding.file), safe="/")},
             }
@@ -388,10 +460,10 @@ def render_sarif(report: Report) -> str:
 
 _HTML_CSS = """
 :root { color-scheme: light dark; --bg: #f6f8fa; --card: #ffffff; --text: #1f2328;
-  --muted: #59636e; --border: #d1d9e0; --ok: #1a7f37; --warn: #9a6700; --err: #cf222e;
+  --muted: #59636e; --border: #d1d9e0; --ok: #1a7f37; --warn: #9a6700; --high: #bf5700; --err: #cf222e;
   --accent: #0969da; --chip: #eef2f6; }
 @media (prefers-color-scheme: dark) { :root { --bg: #0d1117; --card: #161b22; --text: #e6edf3;
-  --muted: #8b949e; --border: #30363d; --ok: #3fb950; --warn: #d29922; --err: #f85149;
+  --muted: #8b949e; --border: #30363d; --ok: #3fb950; --warn: #d29922; --high: #ffa657; --err: #f85149;
   --accent: #58a6ff; --chip: #21262d; } }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text);
@@ -406,7 +478,8 @@ header { display: flex; flex-wrap: wrap; gap: 14px; align-items: center;
 .badge { border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px;
   font-weight: 600; font-size: 13px; background: var(--card); }
 .badge.pass, .badge.low { color: var(--ok); }
-.badge.fail, .badge.critical, .badge.high, .badge.error { color: var(--err); }
+.badge.fail, .badge.critical, .badge.error { color: var(--err); }
+.badge.high { color: var(--high); }
 .badge.warning, .badge.moderate { color: var(--warn); }
 .badge.info { color: var(--accent); }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
@@ -432,6 +505,10 @@ th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--bord
 th { color: var(--muted); font-weight: 600; }
 .bar { background: var(--chip); border-radius: 4px; height: 8px; width: 120px; overflow: hidden; }
 .bar > span { display: block; height: 100%; background: var(--accent); }
+.bar > span.risk-low { background: var(--ok); }
+.bar > span.risk-moderate { background: var(--warn); }
+.bar > span.risk-high { background: var(--high); }
+.bar > span.risk-critical { background: var(--err); }
 footer { margin-top: 24px; color: var(--muted); font-size: 12px; }
 @media print { body { background: #fff; } .card { break-inside: avoid; } }
 """.strip()
@@ -443,7 +520,15 @@ def _esc(value: object) -> str:
 
 def _risk_bar(risk: int) -> str:
     width = max(0, min(100, int(risk)))
-    return f'<div class="bar" aria-label="risk {width} of 100"><span style="width:{width}%"></span></div>'
+    if width >= 65:
+        tier = "risk-critical"
+    elif width >= 35:
+        tier = "risk-high"
+    elif width >= 10:
+        tier = "risk-moderate"
+    else:
+        tier = "risk-low"
+    return f'<div class="bar" aria-label="risk {width} of 100"><span class="{tier}" style="width:{width}%"></span></div>'
 
 
 def render_html(report: Report) -> str:
@@ -451,8 +536,15 @@ def render_html(report: Report) -> str:
 
     assessment = report.assessment()
     risk_level = str(assessment["level"])
-    result_label = "FAIL" if report.failed else "PASS"
-    result_class = "fail" if report.failed else "pass"
+    policy_info = report.analysis.get("policy") if isinstance(report.analysis, dict) else None
+    policy_failed = (
+        isinstance(policy_info, dict)
+        and policy_info.get("external_policy_applied")
+        and not policy_info.get("passed", True)
+    )
+    overall_failed = report.failed or bool(policy_failed)
+    result_label = "FAIL" if overall_failed else "PASS"
+    result_class = "fail" if overall_failed else "pass"
     parts: list[str] = []
     parts.append("<!DOCTYPE html>")
     parts.append('<html lang="en">')
@@ -567,8 +659,12 @@ def render_html(report: Report) -> str:
 
     languages = report.analysis.get("languages") if report.analysis else None
     rules_enabled = report.analysis.get("rules_enabled") if report.analysis else None
-    if languages or rules_enabled:
+    coverage = report.analysis.get("coverage") if isinstance(report.analysis, dict) else None
+    rules_failed = report.analysis.get("rules_failed") if isinstance(report.analysis, dict) else None
+    if languages or rules_enabled or (isinstance(coverage, dict) and coverage.get("coverage_complete") is False) or rules_failed:
         parts.append('<section class="card"><h2>Analysis coverage</h2>')
+        if isinstance(coverage, dict) and coverage.get("coverage_complete") is False:
+            parts.append('<p><span class="badge high">Coverage incomplete</span> Resource budget limits were reached during scanning.</p>')
         if languages:
             parts.append(
                 "<table><thead><tr><th>Language</th><th>Files in change</th>"
@@ -585,7 +681,20 @@ def render_html(report: Report) -> str:
                 f'<p class="muted">{len(rules_enabled)} rules enabled \u00b7 '  # type: ignore[arg-type]
                 "findings are deterministic evidence, not proof of safety.</p>"
             )
+        if isinstance(rules_failed, list) and rules_failed:
+            parts.append("<p><strong>Failed rules:</strong></p><ul>")
+            for rf in rules_failed:
+                if isinstance(rf, dict):
+                    parts.append(f"<li><code>{_esc(rf.get('rule'))}</code>: {_esc(rf.get('error'))}</li>")
+            parts.append("</ul>")
         parts.append("</section>")
+
+    if policy_failed and isinstance(policy_info, dict):
+        parts.append('<section class="card finding error"><h2>Policy violations</h2><ul>')
+        for viol in policy_info.get("violations", []):
+            if isinstance(viol, dict):
+                parts.append(f"<li><code>{_esc(viol.get('code'))}</code>: {_esc(viol.get('message'))}</li>")
+        parts.append("</ul></section>")
 
     parts.append(
         '<footer>Generated offline by ctxproof. No scripts, no external resources, '
@@ -657,7 +766,7 @@ def render_junit(report: Report) -> str:
             case = ET.SubElement(suite, "testcase")
             case.set("classname", _xml_safe(f"ctxproof.{finding.category}"))
             case.set("name", _xml_safe(f"{finding.rule} {finding.title}"))
-            if finding.file is not None:
+            if finding.file:
                 case.set("file", _xml_safe(finding.file))
             if finding.line is not None:
                 case.set("line", str(finding.line))
@@ -684,11 +793,18 @@ def render_junit(report: Report) -> str:
 # ------------------------------------------------------------------------ dispatch
 
 
-def render(report: Report, fmt: str = "text", *, color: bool = False) -> str:
+def render(
+    report: Report,
+    fmt: str = "text",
+    *,
+    color: bool = False,
+    quiet: bool = False,
+    verbose: bool = False,
+) -> str:
     """Render ``report`` in the requested format."""
 
     if fmt == "text":
-        return render_text(report, color=color)
+        return render_text(report, color=color, quiet=quiet, verbose=verbose)
     if fmt == "json":
         return render_json(report)
     if fmt == "markdown":

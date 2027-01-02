@@ -219,6 +219,35 @@ def load_config(
     return _apply_env(config, environment)
 
 
+def config_digest(config: Config) -> str:
+    """Return deterministic SHA-256 over a resolved configuration."""
+
+    import hashlib
+    import json
+
+    payload = {
+        "ignore": list(config.ignore),
+        "exclude": list(config.exclude),
+        "max_files": config.max_files,
+        "max_lines": config.max_lines,
+        "profile": config.profile,
+        "fail_on": config.fail_on,
+        "baseline": config.baseline,
+        "suppressions": [
+            {
+                "rule": s.rule,
+                "reason": s.reason,
+                "path": s.path,
+                "fingerprint": s.fingerprint,
+                "expires": s.expires,
+            }
+            for s in config.suppressions
+        ],
+    }
+    encoded = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
 def _apply_env(config: Config, env: Mapping[str, str]) -> Config:
     updates: dict[str, object] = {}
     env_profile = (env.get("CTXPROOF_PROFILE") or "").strip()

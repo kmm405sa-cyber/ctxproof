@@ -11,7 +11,7 @@ from .catalog import SEVERITY_ORDER, SEVERITY_WEIGHT, get_rule
 FAIL_THRESHOLDS: tuple[str, ...] = ("error", "warning", "info", "never")
 FORMAT_CHOICES: tuple[str, ...] = ("text", "json", "markdown", "sarif", "html", "junit")
 JSON_SCHEMA_VERSION = 2
-EVIDENCE_SCHEMA_VERSION = 1
+EVIDENCE_SCHEMA_VERSION = 2
 
 
 @dataclass(frozen=True)
@@ -93,6 +93,12 @@ class Finding:
     message: str
     file: str | None = None
     line: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.file == "":
+            object.__setattr__(self, "file", None)
+        if self.line is not None and self.line < 1:
+            object.__setattr__(self, "line", None)
 
     @property
     def definition(self):
@@ -221,9 +227,20 @@ class Report:
         return grade_for(self.score)
 
     @property
-    def failed(self) -> bool:
-        """Return True when findings meet or exceed the configured fail threshold."""
+    def policy_failed(self) -> bool:
+        policy_info = self.analysis.get("policy") if isinstance(self.analysis, dict) else None
+        return bool(
+            isinstance(policy_info, dict)
+            and policy_info.get("external_policy_applied")
+            and not policy_info.get("passed", True)
+        )
 
+    @property
+    def failed(self) -> bool:
+        """Return True when findings meet or exceed fail threshold or an active policy failed."""
+
+        if self.policy_failed:
+            return True
         if self.fail_on == "never":
             return False
         threshold = SEVERITY_ORDER[self.fail_on]

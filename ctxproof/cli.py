@@ -19,6 +19,7 @@ from .agent import (
     render_agent,
     verify_contract,
 )
+from .budgets import ResourceLimitError
 from .catalog import RULES, SEVERITY_LABEL, rule_metadata, rules_in_display_order
 from .config import (
     CONFIG_FILENAME,
@@ -36,9 +37,11 @@ from .evidence import (
     load_manifest,
     normalize_manifest_path,
     render_evidence_status,
+    resolve_manifest_file,
     verify_manifest,
     write_manifest,
 )
+from .execsec import ExecutionSecurityError, detect_sandbox_backends
 from .gitio import (
     GitError,
     collect_changes,
@@ -50,13 +53,39 @@ from .gitio import (
 from .languages import LANGUAGES, capability_matrix
 from .mcp import run_server
 from .model import FAIL_THRESHOLDS, FORMAT_CHOICES, Report
+from .policy import (
+    PolicyError,
+    TrustedPolicy,
+    enforce_config_ceiling,
+    evaluate_policy,
+    load_policy,
+)
 from .profiles import ProfileError, get_profile, profile_names, resolve_fail_on
 from .render import render
 from .scanner import scan
+from .signing import (
+    SigningError,
+    crypto_available,
+    generate_ed25519_keypair,
+    load_detached_signatures,
+    load_trust_store,
+    sign_manifest_payload,
+    write_detached_signature,
+)
 from .suppressions import DEFAULT_BASELINE_PATH, normalize_baseline_path, write_baseline
 from .textsafe import clean_inline
 
-_DOMAIN_ERRORS = (GitError, ConfigError, ProfileError, ContractError, EvidenceError)
+_DOMAIN_ERRORS = (
+    GitError,
+    ConfigError,
+    ProfileError,
+    ContractError,
+    EvidenceError,
+    PolicyError,
+    ResourceLimitError,
+    ExecutionSecurityError,
+    SigningError,
+)
 
 _EPILOG = """\
 exit codes:
@@ -113,6 +142,17 @@ def _add_config_profile_args(parser: argparse.ArgumentParser) -> None:
         metavar="PROFILE",
         default=None,
         help=f"rule profile: {', '.join(profile_names())} (overrides config and CTXPROOF_PROFILE)",
+    )
+    parser.add_argument(
+        "--policy",
+        metavar="PATH",
+        default=None,
+        help="external trusted operator policy TOML file (must live outside the inspected repo)",
+    )
+    parser.add_argument(
+        "--no-cache",
+        action="store_true",
+        help="disable incremental verification cache and analyze every file fresh",
     )
 
 
@@ -189,6 +229,24 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="PATH",
         default=None,
         help="repository-relative baseline file to suppress known findings (overrides config)",
+    )
+    check.add_argument(
+        "--include-submodules",
+        action="store_true",
+        help="inspect initialized git submodules recursively (no remote fetches)",
+    )
+    verbosity = check.add_mutually_exclusive_group()
+    verbosity.add_argument(
+        "-q",
+        "--quiet",
+        action="store_true",
+        help="print summary, risk, and result only in text mode",
+    )
+    verbosity.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        help="include finding metadata and coverage counters in text mode",
     )
     _add_color_args(check)
     check.add_argument(
@@ -329,6 +387,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="permit execution of commands declared in test_passes claims",
     )
     agent_verify.add_argument(
+        "--require-sandbox",
+        action="store_true",
+        help="require an isolated sandbox backend when executing commands (fail closed otherwise)",
+    )
+    agent_verify.add_argument(
         "--format",
         dest="format",
         choices=("text", "json", "markdown"),
@@ -375,6 +438,45 @@ def build_parser() -> argparse.ArgumentParser:
         help="permit execution of commands declared in test_passes claims",
     )
     evidence_create.add_argument(
+        "--require-sandbox",
+        action="store_true",
+        help="require an isolated sandbox backend when executing commands (fail closed otherwise)",
+    )
+    evidence_create.add_argument(
+        "--include-submodules",
+        action="store_true",
+        help="inspect initialized git submodules recursively in evidence state",
+    )
+    evidence_create.add_argument(
+        "--nonce",
+        metavar="VALUE",
+        default=None,
+        help="externally supplied verification challenge/nonce bound into the manifest",
+    )
+    evidence_create.add_argument(
+        "--timestamp",
+        metavar="ISO8601",
+        default=None,
+        help="caller-supplied UTC timestamp recorded as execution metadata (untrusted clock)",
+    )
+    evidence_create.add_argument(
+        "--sign-key",
+        metavar="PATH",
+        default=None,
+        help="Ed25519 PKCS8 private key PEM file (must live outside the repository)",
+    )
+    evidence_create.add_argument(
+        "--signer",
+        metavar="NAME",
+        default="ctxproof",
+        help="signer identity label attached when signing the manifest",
+    )
+    evidence_create.add_argument(
+        "--detached-sig",
+        action="store_true",
+        help="write signature to <manifest>.sig.json instead of embedding inside manifest",
+    )
+    evidence_create.add_argument(
         "--format",
         dest="format",
         choices=("text", "json"),
@@ -410,12 +512,85 @@ def build_parser() -> argparse.ArgumentParser:
         help="contract file to compare against the manifest (default: recorded contract path)",
     )
     evidence_verify.add_argument(
+        "--policy",
+        metavar="PATH",
+        default=None,
+        help="external trusted operator policy TOML file to enforce on verification",
+    )
+    evidence_verify.add_argument(
+        "--trust-store",
+        metavar="PATH",
+        default=None,
+        help="JSON trust store defining trusted and revoked Ed25519 keys",
+    )
+    evidence_verify.add_argument(
+        "--public-key",
+        metavar="PATH",
+        default=None,
+        help="trusted Ed25519 public key PEM file for direct signature verification",
+    )
+    evidence_verify.add_argument(
+        "--require-signature",
+        action="store_true",
+        help="require a trusted Ed25519 signature (fails if unsigned or untrusted)",
+    )
+    evidence_verify.add_argument(
+        "--expect-nonce",
+        metavar="VALUE",
+        default=None,
+        help="require manifest challenge_nonce to match VALUE",
+    )
+    evidence_verify.add_argument(
+        "--include-submodules",
+        action="store_true",
+        help="recursively inspect initialized git submodules when validating state",
+    )
+    evidence_verify.add_argument(
         "--format",
         dest="format",
         choices=("text", "json"),
         default="text",
         help="output format (default: text)",
     )
+
+    evidence_keygen = evidence_sub.add_parser(
+        "keygen",
+        help="generate an Ed25519 signing keypair outside source control",
+        description="Generate a PKCS8 Ed25519 private key and SPKI public key using cryptography.",
+    )
+    evidence_keygen.add_argument("--private", required=True, metavar="PATH", help="output private key PEM path")
+    evidence_keygen.add_argument("--public", required=True, metavar="PATH", help="output public key PEM path")
+    evidence_keygen.add_argument("--json", action="store_true", help="emit key metadata as JSON")
+
+    evidence_sign = evidence_sub.add_parser(
+        "sign",
+        help="sign an existing schema 2 evidence manifest with Ed25519",
+        description="Attach an embedded or detached Ed25519 signature to an existing manifest.",
+    )
+    evidence_sign.add_argument(
+        "path",
+        nargs="?",
+        default=DEFAULT_EVIDENCE_PATH,
+        metavar="PATH",
+        help=f"repository-relative manifest path (default: {DEFAULT_EVIDENCE_PATH})",
+    )
+    evidence_sign.add_argument("--key", required=True, metavar="PATH", help="Ed25519 private key PEM path")
+    evidence_sign.add_argument("--signer", default="ctxproof", metavar="NAME", help="signer label")
+    evidence_sign.add_argument("--detached", action="store_true", help="write signature to <manifest>.sig.json")
+
+    policy_cmd = sub.add_parser(
+        "policy",
+        help="validate and inspect trusted operator policy files",
+        description="Evaluate an external trusted policy against repository config.",
+    )
+    policy_sub = policy_cmd.add_subparsers(dest="policy_command", metavar="POLICY_COMMAND", required=True)
+    policy_check = policy_sub.add_parser(
+        "check",
+        help="validate policy schema and check repository config for weakening",
+    )
+    policy_check.add_argument("--policy", required=True, metavar="PATH", help="policy TOML path outside repository")
+    policy_check.add_argument("--config", default=None, metavar="PATH", help=f"config file instead of {CONFIG_FILENAME}")
+    policy_check.add_argument("--format", choices=("text", "json"), default="text", help="output format (default: text)")
 
     mcp = sub.add_parser(
         "mcp",
@@ -431,6 +606,25 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help=f"configuration file to use instead of {CONFIG_FILENAME}",
     )
+    mcp.add_argument(
+        "--policy",
+        metavar="PATH",
+        default=None,
+        help="external trusted operator policy TOML file",
+    )
+    mcp.add_argument(
+        "--trust-store",
+        metavar="PATH",
+        default=None,
+        help="JSON trust store for ctxproof_evidence_status",
+    )
+
+    completions = sub.add_parser(
+        "completions",
+        help="print shell completion script",
+        description="Generate a shell completion script for bash, zsh, or powershell.",
+    )
+    completions.add_argument("shell", choices=("bash", "zsh", "powershell"), help="target shell")
 
     return parser
 
@@ -509,6 +703,13 @@ def _load_repo_and_config(args: argparse.Namespace) -> tuple[Path, Config]:
     return root, config
 
 
+def _load_optional_policy(args: argparse.Namespace, root: Path | None) -> TrustedPolicy | None:
+    raw = getattr(args, "policy", None)
+    if not raw:
+        return None
+    return load_policy(Path(raw).expanduser(), repo_root=root)
+
+
 def _resolve_contract_path(root: Path, value: str) -> Path:
     path = Path(value).expanduser()
     if not path.is_absolute():
@@ -529,6 +730,7 @@ def _resolve_contract_path(root: Path, value: str) -> Path:
 def _cmd_check(args: argparse.Namespace) -> int:
     try:
         root, config = _load_repo_and_config(args)
+        policy = _load_optional_policy(args, root)
         report = scan(
             root,
             config,
@@ -537,11 +739,20 @@ def _cmd_check(args: argparse.Namespace) -> int:
             range_spec=args.range_spec,
             fail_on=args.fail_on,
             baseline=args.baseline,
+            policy=policy,
+            include_submodules=bool(getattr(args, "include_submodules", False)),
+            use_cache=not bool(getattr(args, "no_cache", False)),
         )
     except _DOMAIN_ERRORS as exc:
         return _fail(exc)
 
-    output = render(report, args.format, color=_resolve_color(args))
+    output = render(
+        report,
+        args.format,
+        color=_resolve_color(args),
+        quiet=bool(getattr(args, "quiet", False)),
+        verbose=bool(getattr(args, "verbose", False)),
+    )
     failure = _emit(output, args.output, fmt=args.format, label="report")
     if failure is not None:
         return failure
@@ -699,6 +910,9 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     for support in LANGUAGES:
         levels[support.level] = levels.get(support.level, 0) + 1
 
+    backends = detect_sandbox_backends()
+    signing_ok = crypto_available()
+
     info: dict[str, object] = {
         "tool": "ctxproof",
         "version": __version__,
@@ -714,6 +928,10 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
             "levels": dict(sorted(levels.items())),
             "capability_matrix": capability_matrix(),
         },
+        "security": {
+            "signing_available": signing_ok,
+            "sandbox_backends": {name: cap.to_dict() for name, cap in backends.items()},
+        },
         "network": {"used": False},
     }
     if args.json:
@@ -723,6 +941,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     def line(label: str, value: object) -> str:
         return f"  {label.ljust(14)}{value}"
 
+    isolated_names = [name for name, cap in backends.items() if cap.available and cap.isolated]
     lines = [
         f"ctxproof {__version__} diagnostics",
         "",
@@ -741,6 +960,8 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
             ),
         ),
         line("Network", "not used (offline)"),
+        line("Signing", "available (PyCA cryptography)" if signing_ok else "unavailable (install optional ctxproof[signing])"),
+        line("Sandbox", ", ".join(isolated_names) if isolated_names else "restricted-direct only (no OS isolation backend)"),
         line("Languages", f"{len(LANGUAGES)} registered, {sum(len(item.extensions) for item in LANGUAGES)} extensions"),
     ]
     for support in LANGUAGES:
@@ -822,6 +1043,7 @@ def _cmd_impact(args: argparse.Namespace) -> int:
 def _cmd_agent_verify(args: argparse.Namespace) -> int:
     try:
         root, config = _load_repo_and_config(args)
+        policy = _load_optional_policy(args, root)
         contract = load_contract(_resolve_contract_path(root, args.contract))
         report = scan(
             root,
@@ -829,14 +1051,26 @@ def _cmd_agent_verify(args: argparse.Namespace) -> int:
             staged=args.staged,
             base=args.base,
             range_spec=args.range_spec,
+            policy=policy,
+            use_cache=not bool(getattr(args, "no_cache", False)),
         )
-        result = verify_contract(root, contract, report, run_checks=args.run_checks)
+        result = verify_contract(
+            root,
+            contract,
+            report,
+            run_checks=args.run_checks,
+            policy=policy,
+            require_sandbox=bool(getattr(args, "require_sandbox", False)),
+        )
+        pol_eval = evaluate_policy(policy, report=report, verification=result) if (policy and policy.active) else None
     except _DOMAIN_ERRORS as exc:
         return _fail(exc)
     output = render_agent(result, args.format, color=_resolve_color(args))
     failure = _emit(output, args.output, fmt=args.format, label="verification report")
     if failure is not None:
         return failure
+    if pol_eval is not None and not pol_eval.passed:
+        return 1
     return 0 if result.verdict == "verified" else 1
 
 
@@ -848,33 +1082,79 @@ def _cmd_agent_template(args: argparse.Namespace) -> int:
 def _cmd_evidence_create(args: argparse.Namespace) -> int:
     try:
         root, config = _load_repo_and_config(args)
+        policy = _load_optional_policy(args, root)
         contract = load_contract(_resolve_contract_path(root, args.contract))
         manifest_rel = normalize_manifest_path(args.output)
+        sig_rel = manifest_rel + ".sig.json"
         report = scan(
             root,
             config,
             staged=args.staged,
             base=args.base,
             range_spec=args.range_spec,
-            extra_excludes=(manifest_rel,),
+            extra_excludes=(manifest_rel, sig_rel),
+            policy=policy,
+            include_submodules=bool(getattr(args, "include_submodules", False)),
+            use_cache=not bool(getattr(args, "no_cache", False)),
         )
         state_before = (
-            compute_state(root, report.changes, exclude_paths=(manifest_rel,))
+            compute_state(
+                root,
+                report.changes,
+                exclude_paths=(manifest_rel, sig_rel),
+                include_submodules=bool(getattr(args, "include_submodules", False)),
+            )
             if args.run_checks
             else None
         )
-        result = verify_contract(root, contract, report, run_checks=args.run_checks)
+        result = verify_contract(
+            root,
+            contract,
+            report,
+            run_checks=args.run_checks,
+            policy=policy,
+            require_sandbox=bool(getattr(args, "require_sandbox", False)),
+        )
         if state_before is not None:
-            state_after = compute_state(root, report.changes, exclude_paths=(manifest_rel,))
+            state_after = compute_state(
+                root,
+                report.changes,
+                exclude_paths=(manifest_rel, sig_rel),
+                include_submodules=bool(getattr(args, "include_submodules", False)),
+            )
             if state_after != state_before:
                 raise EvidenceError(
                     "repository state changed while --run-checks commands were running; "
                     "clean up generated files and re-run evidence create"
                 )
         manifest = build_manifest(
-            root, contract, report, result, evidence_path=manifest_rel
+            root,
+            contract,
+            report,
+            result,
+            evidence_path=manifest_rel,
+            policy_digest=policy.policy_digest() if (policy and policy.active) else None,
+            external_policy_applied=bool(policy and policy.active),
+            challenge_nonce=getattr(args, "nonce", None),
+            timestamp_utc=getattr(args, "timestamp", None),
+            include_submodules=bool(getattr(args, "include_submodules", False)),
         )
+        sign_key = getattr(args, "sign_key", None)
+        detached_sig = None
+        if sign_key:
+            sig = sign_manifest_payload(
+                manifest,
+                Path(sign_key).expanduser(),
+                signer=getattr(args, "signer", "ctxproof"),
+                repo_root=root,
+            )
+            if getattr(args, "detached_sig", False):
+                detached_sig = sig
+            else:
+                manifest["signatures"] = [sig]
         path = write_manifest(root, manifest_rel, manifest)
+        if detached_sig is not None:
+            write_detached_signature(path, detached_sig)
     except _DOMAIN_ERRORS as exc:
         return _fail(exc)
 
@@ -904,28 +1184,165 @@ def _cmd_evidence_create(args: argparse.Namespace) -> int:
 def _cmd_evidence_verify(args: argparse.Namespace) -> int:
     try:
         root = find_repo_root(_resolve_start(args.directory))
+        policy = _load_optional_policy(args, root)
         manifest = load_manifest(root, args.path)
+        manifest_file = resolve_manifest_file(root, args.path)
+        detached = load_detached_signatures(manifest_file) or None
+        trust_store_arg = getattr(args, "trust_store", None) or (policy.trust_store if (policy and policy.active) else None)
+        trust_store = load_trust_store(Path(trust_store_arg).expanduser()) if trust_store_arg else None
+        pub_key_arg = getattr(args, "public_key", None)
+        pub_key_pem = Path(pub_key_arg).expanduser().read_bytes() if pub_key_arg else None
         contract_path = (
             _resolve_contract_path(root, args.contract) if args.contract is not None else None
         )
         status = verify_manifest(
-            root, manifest, contract_path=contract_path, manifest_path=args.path
+            root,
+            manifest,
+            contract_path=contract_path,
+            manifest_path=args.path,
+            expected_nonce=getattr(args, "expect_nonce", None),
+            expected_policy_digest=policy.policy_digest() if (policy and policy.active) else None,
+            trust_store=trust_store,
+            public_key_pem=pub_key_pem,
+            detached_signatures=detached,
+            require_signature=bool(
+                getattr(args, "require_signature", False) or (policy and policy.active and policy.require_signature)
+            ),
+            include_submodules=bool(getattr(args, "include_submodules", False)),
         )
+        pol_eval = evaluate_policy(policy, evidence_status=status) if (policy and policy.active) else None
+        if pol_eval is not None:
+            status["policy"] = pol_eval.to_dict()
+    except OSError as exc:
+        return _fail(f"cannot read verification input: {exc}")
     except _DOMAIN_ERRORS as exc:
         return _fail(exc)
     _write_stdout(render_evidence_status(status, args.format))
     if status["status"] != "valid":
         return 2
+    if pol_eval is not None and not pol_eval.passed:
+        return 1
     return 0 if status["verdict"] == "verified" else 1
+
+
+def _cmd_evidence_keygen(args: argparse.Namespace) -> int:
+    root: Path | None = None
+    try:
+        root = find_repo_root(_resolve_start(args.directory))
+    except GitError:
+        root = None
+    try:
+        info = generate_ed25519_keypair(
+            Path(args.private).expanduser(),
+            Path(args.public).expanduser(),
+            repo_root=root,
+        )
+    except _DOMAIN_ERRORS as exc:
+        return _fail(exc)
+    if args.json:
+        _write_stdout(json.dumps(info, indent=2, ensure_ascii=False) + "\n")
+    else:
+        _write_stdout(
+            f"ctxproof Ed25519 keypair generated\n"
+            f"  Key ID      {info['key_id']}\n"
+            f"  Private key {info['private_key']}\n"
+            f"  Public key  {info['public_key']}\n"
+        )
+    return 0
+
+
+def _cmd_evidence_sign(args: argparse.Namespace) -> int:
+    try:
+        root = find_repo_root(_resolve_start(args.directory))
+        manifest = load_manifest(root, args.path)
+        if manifest.get("schema") != 2:
+            raise SigningError("only schema 2 evidence manifests support cryptographic signatures")
+        sig = sign_manifest_payload(
+            manifest,
+            Path(args.key).expanduser(),
+            signer=args.signer,
+            repo_root=root,
+        )
+        manifest_file = resolve_manifest_file(root, args.path)
+        if args.detached:
+            sig_path = write_detached_signature(manifest_file, sig)
+            _write_stdout(f"ctxproof: wrote detached signature ({sig['key_id']}) to {sig_path}\n")
+        else:
+            existing = list(manifest.get("signatures") or [])
+            existing.append(sig)
+            manifest["signatures"] = existing
+            write_manifest(root, args.path, manifest)
+            _write_stdout(f"ctxproof: signed manifest ({sig['key_id']}) at {manifest_file}\n")
+    except _DOMAIN_ERRORS as exc:
+        return _fail(exc)
+    return 0
+
+
+def _cmd_policy_check(args: argparse.Namespace) -> int:
+    root: Path | None = None
+    try:
+        root = find_repo_root(_resolve_start(args.directory))
+    except GitError:
+        root = None
+    try:
+        policy = load_policy(Path(args.policy).expanduser(), repo_root=root)
+        config = load_config(root, args.config)
+        _, violations = enforce_config_ceiling(config, policy)
+    except _DOMAIN_ERRORS as exc:
+        return _fail(exc)
+    payload = {
+        "policy_id": policy.id,
+        "policy_digest": policy.policy_digest(),
+        "compliant": not violations,
+        "violations": [v.to_dict() for v in violations],
+    }
+    if args.format == "json":
+        _write_stdout(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+    else:
+        _write_stdout(
+            f"ctxproof policy {policy.id} ({policy.policy_digest()[:16]})\n"
+            f"  Compliant  {'yes' if not violations else 'no'}\n"
+            + "".join(f"  - [{v.code}] {v.message}\n" for v in violations)
+        )
+    return 0 if not violations else 1
+
+
+def _cmd_completions(args: argparse.Namespace) -> int:
+    cmds = "check scan rules explain init doctor baseline graph impact agent evidence policy mcp completions"
+    if args.shell == "bash":
+        script = (
+            "_ctxproof_completions() {\n"
+            "  local cur=\"${COMP_WORDS[COMP_CWORD]}\"\n"
+            f"  if [[ $COMP_CWORD -eq 1 ]]; then COMPREPLY=( $(compgen -W \"{cmds}\" -- \"$cur\") ); fi\n"
+            "}\ncomplete -F _ctxproof_completions ctxproof\n"
+        )
+    elif args.shell == "zsh":
+        script = (
+            "#compdef ctxproof\n"
+            f"_arguments '1:command:({cmds})'\n"
+        )
+    else:
+        script = (
+            "Register-ArgumentCompleter -Native -CommandName ctxproof -ScriptBlock {\n"
+            "  param($wordToComplete, $commandAst, $cursorPosition)\n"
+            f"  '{cmds}'.Split(' ') | Where-Object {{ $_ -like \"$wordToComplete*\" }} | "
+            "ForEach-Object { [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_) }\n"
+            "}\n"
+        )
+    _write_stdout(script)
+    return 0
 
 
 def _cmd_mcp(args: argparse.Namespace) -> int:
     try:
         root = find_repo_root(_resolve_start(args.directory))
         config = load_config(root, args.config)
-    except (GitError, ConfigError) as exc:
+        policy = _load_optional_policy(args, root)
+        trust_store_arg = getattr(args, "trust_store", None) or (policy.trust_store if (policy and policy.active) else None)
+        trust_store = load_trust_store(Path(trust_store_arg).expanduser()) if trust_store_arg else None
+    except _DOMAIN_ERRORS as exc:
         return _fail(exc)
-    return run_server(root, config)
+    return run_server(root, config, policy=policy, trust_store=trust_store)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -964,6 +1381,15 @@ def main(argv: list[str] | None = None) -> int:
                 return _cmd_evidence_create(args)
             if args.evidence_command == "verify":
                 return _cmd_evidence_verify(args)
+            if args.evidence_command == "keygen":
+                return _cmd_evidence_keygen(args)
+            if args.evidence_command == "sign":
+                return _cmd_evidence_sign(args)
+        if args.command == "policy":
+            if args.policy_command == "check":
+                return _cmd_policy_check(args)
+        if args.command == "completions":
+            return _cmd_completions(args)
         if args.command == "mcp":
             return _cmd_mcp(args)
     except BrokenPipeError:

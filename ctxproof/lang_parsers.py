@@ -12,7 +12,7 @@ from __future__ import annotations
 import importlib.util
 from dataclasses import dataclass
 from pathlib import PurePosixPath
-from typing import Iterable
+from typing import Any, Iterable
 
 from .astpy import (
     defined_symbols as python_defined_symbols,
@@ -134,7 +134,16 @@ class SyntaxAnalysisResult:
 
 def tree_sitter_available() -> bool:
     """Return True only when optional ``tree_sitter`` runtime bindings are installed."""
-    return importlib.util.find_spec("tree_sitter") is not None
+    from .treesitter_engine import detect_treesitter_languages
+
+    return detect_treesitter_languages().runtime_available
+
+
+def treesitter_status() -> dict[str, object]:
+    """Return runtime and per-language availability for optional Tree-sitter grammars."""
+    from .treesitter_engine import detect_treesitter_languages
+
+    return detect_treesitter_languages().to_dict()
 
 
 EXT_TO_LANGUAGE: dict[str, str] = {
@@ -950,7 +959,36 @@ def _extract_symbols(lang: str, tokens: list[SyntaxToken]) -> tuple[list[ParsedS
 
         elif lang == "rust":
             exported = True if "pub" in {prev, prev2} else False
-            if low == "fn" and i + 1 < n and tokens[i + 1].kind == "ident":
+            _rust_non_fn_keywords = {
+                "if",
+                "for",
+                "while",
+                "loop",
+                "match",
+                "return",
+                "else",
+                "fn",
+                "struct",
+                "enum",
+                "trait",
+                "impl",
+                "pub",
+                "mod",
+                "use",
+                "let",
+                "const",
+                "static",
+                "type",
+                "async",
+                "unsafe",
+                "where",
+            }
+            if (
+                low == "fn"
+                and i + 1 < n
+                and tokens[i + 1].kind in {"ident", "keyword"}
+                and tokens[i + 1].value.lower() not in _rust_non_fn_keywords
+            ):
                 sig = ""
                 j = i + 2
                 if j < n and tokens[j].value == "<":
@@ -1156,12 +1194,149 @@ def _extract_security_and_quality_signals(
     return sec_hits, exc_hits, weak_asserts
 
 
-def analyze_syntax(path_or_lang: str, text: str) -> SyntaxAnalysisResult:
-    """Run deterministic AST (Python) or syntax-aware token analysis on ``text``."""
+def _format_py_sig(sig: Any) -> str:
+    if callable(getattr(sig, "key", None)):
+        return str(sig.key())
+    parts = list(getattr(sig, "pos_params", ()))
+    if getattr(sig, "has_vararg", False):
+        parts.append("*args")
+    elif getattr(sig, "kwonly_params", ()):
+        parts.append("*")
+    parts.extend(getattr(sig, "kwonly_params", ()))
+    if getattr(sig, "has_kwarg", False):
+        parts.append("**kwargs")
+    ret = getattr(sig, "returns", None)
+    base = f"({', '.join(parts)})"
+    return f"{base} -> {ret}" if ret else base
+
+
+def _coerce_ts_result(
+    lang: str,
+    text: str,
+    ts_res: dict[str, object],
+    *,
+    ts_avail: bool,
+) -> SyntaxAnalysisResult:
+    raw_syms = ts_res.get("symbols") or ()
+    syms = tuple(
+        item
+        if isinstance(item, ParsedSymbol)
+        else ParsedSymbol(
+            name=str(item["name"]),
+            kind=str(item.get("kind", "symbol")),
+            line=int(item.get("line", 0)),
+            signature=str(item.get("signature", "")),
+            exported=item.get("exported"),
+            parent=item.get("parent"),
+        )
+        for item in raw_syms  # type: ignore[union-attr]
+    )
+    raw_imps = ts_res.get("imports") or ()
+    imps = tuple(
+        item
+        if isinstance(item, ParsedImport)
+        else ParsedImport(
+            module=str(item["module"]),
+            line=int(item.get("line", 0)),
+            kind=str(item.get("kind", "import")),
+        )
+        for item in raw_imps  # type: ignore[union-attr]
+    )
+    raw_excs = ts_res.get("exception_handlers") or ()
+    excs = tuple(
+        item
+        if isinstance(item, ExceptionHandlerFinding)
+        else ExceptionHandlerFinding(
+            kind=str(item.get("kind", "empty_catch")),
+            line=int(item.get("line", 0)),
+            detail=str(item.get("detail", "")),
+        )
+        for item in raw_excs  # type: ignore[union-attr]
+    )
+    raw_weak = ts_res.get("weak_assertions") or ()
+    weaks = tuple(
+        item
+        if isinstance(item, WeakAssertionFinding)
+        else WeakAssertionFinding(
+            line=int(item.get("line", 0)),
+            snippet=str(item.get("snippet", "")),
+            detail=str(item.get("detail", "")),
+        )
+        for item in raw_weak  # type: ignore[union-attr]
+    )
+    raw_sec = ts_res.get("security_hits") or ()
+    sec_hits = tuple(dict(item) for item in raw_sec)  # type: ignore[arg-type]
+    raw_apis = ts_res.get("api_signatures") or ()
+    apis = tuple(dict(item) for item in raw_apis)  # type: ignore[arg-type]
+    backend = str(ts_res.get("parser_backend") or f"tree-sitter-{lang}")
+    code_only = str(ts_res.get("code_only_text") or text)
+    note = str(
+        ts_res.get("note")
+        or f"Tree-sitter CST ({backend}) extracted {len(syms)} declarations and {len(imps)} imports."
+    )
+    limitations = (
+        f"Optional {backend} CST parser; performs structural AST-aware extraction without external compilation or typechecking.",
+    )
+    return SyntaxAnalysisResult(
+        language=lang,
+        capability_level="ast-aware",
+        parser_backend=backend,
+        tree_sitter_available=ts_avail,
+        supported=True,
+        code_only_text=code_only,
+        symbols=syms,
+        imports=imps,
+        security_hits=sec_hits,
+        exception_handlers=excs,
+        weak_assertions=weaks,
+        api_signatures=apis,
+        limitations=limitations,
+        note=note,
+    )
+
+
+def analyze_syntax(
+    path_or_lang: str,
+    text: str,
+    *,
+    loader: Any = None,
+) -> SyntaxAnalysisResult:
+    """Run deterministic AST (Python / optional Tree-sitter) or syntax-aware token analysis."""
+    from .treesitter_engine import analyze_with_treesitter, detect_treesitter_languages
+
     lang = detect_language(path_or_lang)
-    ts_avail = tree_sitter_available()
+    ts_status = detect_treesitter_languages()
+    ts_avail = ts_status.runtime_available
+
+    if lang == "unknown":
+        return SyntaxAnalysisResult(
+            language="unknown",
+            capability_level="unsupported",
+            parser_backend="none",
+            tree_sitter_available=ts_avail,
+            supported=False,
+            code_only_text=text,
+            symbols=(),
+            imports=(),
+            security_hits=(),
+            exception_handlers=(),
+            weak_assertions=(),
+            api_signatures=(),
+            limitations=("No syntax or semantic parser is registered for this file extension.",),
+            note="Unsupported language; static syntax verification is not available.",
+        )
 
     if lang == "python":
+        if loader is not None:
+            ts_py = analyze_with_treesitter(
+                "python",
+                text,
+                code_only=strip_comments("python", text),
+                loader=loader,
+            )
+            if ts_py is not None:
+                return _coerce_ts_result("python", text, ts_py, ts_avail=ts_avail)
+
         parsed = parse_python_source(text)
         if parsed.tree is None:
             return SyntaxAnalysisResult(
@@ -1188,21 +1363,42 @@ def analyze_syntax(path_or_lang: str, text: str) -> SyntaxAnalysisResult:
         syms = tuple(
             ParsedSymbol(
                 name=str(name),
-                kind=str(info.get("kind", "symbol")),
-                line=int(info.get("line", 0)),
+                kind=(
+                    str(info.get("kind", "symbol"))
+                    if isinstance(info, dict)
+                    else ("function" if str(name) in sigs_raw else "symbol")
+                ),
+                line=int(info.get("line", 0)) if isinstance(info, dict) else int(info),
                 exported=not str(name).startswith("_"),
             )
             for name, info in sorted(syms_raw.items())
         )
         imports = tuple(
-            ParsedImport(module=mod, line=0, kind="import") for mod in sorted(imports_raw)
+            ParsedImport(
+                module=(mod.module or ".") if hasattr(mod, "module") else str(mod),
+                line=int(getattr(mod, "line", 0)),
+                kind="import",
+            )
+            for mod in sorted(
+                imports_raw,
+                key=lambda item: (
+                    int(getattr(item, "line", 0)),
+                    str(getattr(item, "module", item)),
+                ),
+            )
+        )
+        sec_dicts = tuple(
+            item
+            if isinstance(item, dict)
+            else {"rule": item[0], "message": item[1], "line": item[2]}
+            for item in sec_raw
         )
         apis = tuple(
             {
                 "name": sig.name,
                 "kind": "async_function" if sig.is_async else "function",
                 "line": sig.line,
-                "signature": sig.key(),
+                "signature": _format_py_sig(sig),
                 "exported": not sig.name.startswith("_"),
             }
             for sig in sorted(sigs_raw.values(), key=lambda item: item.line)
@@ -1216,31 +1412,27 @@ def analyze_syntax(path_or_lang: str, text: str) -> SyntaxAnalysisResult:
             code_only_text=strip_comments("python", text),
             symbols=syms,
             imports=imports,
-            security_hits=tuple(sec_raw),
+            security_hits=sec_dicts,
             exception_handlers=(),
             weak_assertions=(),
             api_signatures=apis,
             limitations=_LANG_LIMITATIONS["python"],
-            note=f"Python stdlib AST ({struct_summary.get('functions', 0)} functions, {struct_summary.get('classes', 0)} classes).",
+            note=(
+                f"Python stdlib AST ({struct_summary.get('signatures', 0)} signatures, "
+                f"{struct_summary.get('top_level_symbols', 0)} symbols)."
+            ),
         )
 
-    if lang == "unknown":
-        return SyntaxAnalysisResult(
-            language="unknown",
-            capability_level="unsupported",
-            parser_backend="none",
-            tree_sitter_available=ts_avail,
-            supported=False,
-            code_only_text=text,
-            symbols=(),
-            imports=(),
-            security_hits=(),
-            exception_handlers=(),
-            weak_assertions=(),
-            api_signatures=(),
-            limitations=("No syntax or semantic parser is registered for this file extension.",),
-            note="Unsupported language; static syntax verification is not available.",
-        )
+    ts_target = path_or_lang if path_or_lang.lower().endswith(".tsx") else lang
+    code_only_pre = strip_comments(lang, text)
+    ts_res = analyze_with_treesitter(
+        ts_target,
+        text,
+        code_only=code_only_pre,
+        loader=loader,
+    )
+    if ts_res is not None:
+        return _coerce_ts_result(lang, text, ts_res, ts_avail=ts_avail)
 
     tokens, code_only = lex_source(lang, text)
     imports = _extract_imports(lang, tokens)
@@ -1290,20 +1482,30 @@ def compare_syntax_apis(old_res: SyntaxAnalysisResult, new_res: SyntaxAnalysisRe
 
 def parser_capability_matrix() -> list[dict[str, object]]:
     """Return honest capability matrix and documented limitations across languages."""
-    ts_avail = tree_sitter_available()
+    from .treesitter_engine import detect_treesitter_languages
+
+    ts_status = detect_treesitter_languages()
+    ts_avail = ts_status.runtime_available
+    installed_set = set(ts_status.installed_languages)
     rows: list[dict[str, object]] = []
     exts_by_lang: dict[str, list[str]] = {}
     for ext, lang in sorted(EXT_TO_LANGUAGE.items()):
         exts_by_lang.setdefault(lang, []).append(ext)
     for lang in sorted(_LANG_LIMITATIONS):
         is_py = lang == "python"
+        has_ts = lang in installed_set and not is_py
         rows.append(
             {
                 "language": lang,
                 "extensions": exts_by_lang.get(lang, []),
-                "capability_level": "ast-aware" if is_py else "syntax-aware",
-                "parser_backend": "python-stdlib-ast" if is_py else "ctxproof-lexer-v1",
+                "capability_level": "ast-aware" if (is_py or has_ts) else "syntax-aware",
+                "parser_backend": (
+                    "python-stdlib-ast"
+                    if is_py
+                    else (f"tree-sitter-{lang}" if has_ts else "ctxproof-lexer-v1")
+                ),
                 "optional_tree_sitter_detected": ts_avail,
+                "tree_sitter_grammar_installed": lang in installed_set,
                 "limitations": list(_LANG_LIMITATIONS[lang]),
             }
         )

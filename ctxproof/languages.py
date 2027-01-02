@@ -32,29 +32,37 @@ class LanguageSupport:
 
 
 _LINE = "Line-oriented pattern matching and diff rules; no AST or data-flow analysis."
+_SYNTAX_TS = (
+    "Syntax-aware lexical tokenizer and diff rules in zero-dep core; no AST or "
+    "data-flow analysis without optional Tree-sitter grammar packages."
+)
+_SYNTAX_ONLY = (
+    "Syntax-aware lexical tokenizer and diff rules; no AST or data-flow analysis in "
+    "core (optional Tree-sitter CST supported when supplied by language pack or loader)."
+)
 _PY = "Python standard-library AST for syntax, security nodes, signatures, imports, and symbols; other rules remain line-oriented."
 
 LANGUAGES: tuple[LanguageSupport, ...] = (
     LanguageSupport("Python", (".py",), LEVEL_AST, _PY),
     LanguageSupport("Python stubs", (".pyi",), LEVEL_AST, _PY),
-    LanguageSupport("JavaScript", (".js", ".mjs", ".cjs", ".jsx"), LEVEL_TEXT_PATTERN, _LINE),
-    LanguageSupport("TypeScript", (".ts", ".tsx"), LEVEL_TEXT_PATTERN, _LINE),
-    LanguageSupport("Go", (".go"), LEVEL_TEXT_PATTERN, _LINE),
-    LanguageSupport("Rust", (".rs",), LEVEL_TEXT_PATTERN, _LINE),
-    LanguageSupport("C", (".c", ".h"), LEVEL_TEXT_PATTERN, _LINE),
-    LanguageSupport("C++", (".cc", ".cpp", ".hpp"), LEVEL_TEXT_PATTERN, _LINE),
-    LanguageSupport("C#", (".cs",), LEVEL_TEXT_PATTERN, _LINE),
-    LanguageSupport("Java", (".java"), LEVEL_TEXT_PATTERN, _LINE),
+    LanguageSupport("JavaScript", (".js", ".mjs", ".cjs", ".jsx"), LEVEL_TEXT_PATTERN, _SYNTAX_TS),
+    LanguageSupport("TypeScript", (".ts", ".tsx"), LEVEL_TEXT_PATTERN, _SYNTAX_TS),
+    LanguageSupport("Go", (".go"), LEVEL_TEXT_PATTERN, _SYNTAX_TS),
+    LanguageSupport("Rust", (".rs",), LEVEL_TEXT_PATTERN, _SYNTAX_TS),
+    LanguageSupport("C", (".c", ".h"), LEVEL_TEXT_PATTERN, _SYNTAX_TS),
+    LanguageSupport("C++", (".cc", ".cpp", ".hpp"), LEVEL_TEXT_PATTERN, _SYNTAX_TS),
+    LanguageSupport("C#", (".cs",), LEVEL_TEXT_PATTERN, _SYNTAX_TS),
+    LanguageSupport("Java", (".java"), LEVEL_TEXT_PATTERN, _SYNTAX_TS),
     LanguageSupport("Kotlin", (".kt", ".kts"), LEVEL_TEXT_PATTERN, _LINE),
-    LanguageSupport("Ruby", (".rb",), LEVEL_TEXT_PATTERN, _LINE),
-    LanguageSupport("PHP", (".php",), LEVEL_TEXT_PATTERN, _LINE),
+    LanguageSupport("Ruby", (".rb",), LEVEL_TEXT_PATTERN, _SYNTAX_TS),
+    LanguageSupport("PHP", (".php",), LEVEL_TEXT_PATTERN, _SYNTAX_TS),
     LanguageSupport("Swift", (".swift",), LEVEL_TEXT_PATTERN, _LINE),
     LanguageSupport("Scala", (".scala",), LEVEL_TEXT_PATTERN, _LINE),
-    LanguageSupport("Shell", (".sh", ".bash", ".zsh"), LEVEL_TEXT_PATTERN, _LINE),
-    LanguageSupport("PowerShell", (".ps1", ".psm1"), LEVEL_TEXT_PATTERN, _LINE),
-    LanguageSupport("Lua", (".lua",), LEVEL_TEXT_PATTERN, _LINE),
-    LanguageSupport("Luau", (".luau",), LEVEL_TEXT_PATTERN, _LINE),
-    LanguageSupport("SQL", (".sql",), LEVEL_TEXT_PATTERN, _LINE),
+    LanguageSupport("Shell", (".sh", ".bash", ".zsh"), LEVEL_TEXT_PATTERN, _SYNTAX_TS),
+    LanguageSupport("PowerShell", (".ps1", ".psm1"), LEVEL_TEXT_PATTERN, _SYNTAX_ONLY),
+    LanguageSupport("Lua", (".lua",), LEVEL_TEXT_PATTERN, _SYNTAX_TS),
+    LanguageSupport("Luau", (".luau",), LEVEL_TEXT_PATTERN, _SYNTAX_ONLY),
+    LanguageSupport("SQL", (".sql",), LEVEL_TEXT_PATTERN, _SYNTAX_TS),
     LanguageSupport("Dart", (".dart",), LEVEL_TEXT_PATTERN, _LINE),
     LanguageSupport("Vue", (".vue",), LEVEL_TEXT_PATTERN, _LINE),
     LanguageSupport("Svelte", (".svelte",), LEVEL_TEXT_PATTERN, _LINE),

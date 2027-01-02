@@ -340,7 +340,7 @@ See [docs/MCP.md](docs/MCP.md) for schemas and [docs/AGENT_INTEGRATIONS.md](docs
 - **CI templates:** [action.yml](action.yml), [.github/workflows/ctxproof-reusable.yml](.github/workflows/ctxproof-reusable.yml), [examples/github-actions.yml](examples/github-actions.yml), [examples/gitlab-ci.yml](examples/gitlab-ci.yml), [examples/pre-commit-config.yaml](examples/pre-commit-config.yaml), and multi-provider CI templates under [examples/ci/](examples/ci/) (supporting `--annotations github` workflow annotations).
 - **Policy templates:** [examples/policies/](examples/policies/) contains curated strict, security, agent, and supply-chain starter policies.
 - **Static docs site & roadmap:** browse [docs/site/index.html](docs/site/index.html) and [docs/VSCODE_ROADMAP.md](docs/VSCODE_ROADMAP.md).
-- **Migration:** upgrading from v2.1.0? Read [docs/MIGRATION.md](docs/MIGRATION.md).
+- **Migration:** upgrading from v2.0.0–v2.2.0? Read [docs/MIGRATION.md](docs/MIGRATION.md).
 
 | Document | Contents |
 |---|---|
@@ -366,7 +366,7 @@ See [docs/MCP.md](docs/MCP.md) for schemas and [docs/AGENT_INTEGRATIONS.md](docs
 | [SUPPORT.md](SUPPORT.md) | Where to get help |
 | [GOVERNANCE.md](GOVERNANCE.md) | Project decision-making and maintainer roles |
 | [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | Community expectations |
-| [docs/engineering/](docs/engineering/) | Baseline audit, v2.2.0 progress tracker, ADRs, security review, test & benchmark records |
+| [docs/engineering/](docs/engineering/) | Baseline audit, v2.3.0 progress tracker, ADRs, security review, test & benchmark records |
 
 ---
 

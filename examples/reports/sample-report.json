@@ -1,16 +1,16 @@
 {
   "tool": "ctxproof",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "schema": 2,
-  "repository": "ctxproof-sample-f3u6gi9u",
+  "repository": "ctxproof-sample-v230",
   "diff": {
     "mode": "worktree",
     "label": "working tree vs HEAD"
   },
   "summary": {
-    "files": 3,
-    "added": 26,
-    "removed": 1,
+    "files": 1,
+    "added": 5,
+    "removed": 2,
     "errors": 0,
     "warnings": 1,
     "infos": 1,
@@ -65,10 +65,10 @@
       {
         "language": "Python",
         "level": "ast",
-        "files": 2
+        "files": 1
       }
     ],
-    "unregistered_files": 1,
+    "unregistered_files": 0,
     "rules_enabled": [
       "SP001",
       "SP002",
@@ -94,7 +94,11 @@
       "RSK001",
       "DEP001",
       "DEP002",
-      "REPO001"
+      "REPO001",
+      "ROT001",
+      "ROT002",
+      "ROT003",
+      "ROT004"
     ],
     "rules_disabled": [],
     "rules_failed": [],
@@ -102,12 +106,12 @@
     "coverage": {
       "coverage_complete": true,
       "files_processed": 2,
-      "bytes_processed": 142,
+      "bytes_processed": 147,
       "limit_events": []
     },
     "git_state": {
-      "head": "e327f12c1941f19561b2a75dc1e0a895a0b430b4",
-      "tree": "ba923aa1a86534d0d61a3b8d3289476773437664",
+      "head": "9352d42c13d3d166b44fea0596826b008e36a3ac",
+      "tree": "445aae6772fa71079cf812db02828823e3d908cc",
       "unborn": false,
       "detached_head": false,
       "shallow_clone": false,
@@ -124,7 +128,7 @@
     "cache": {
       "enabled": true,
       "hits": 0,
-      "misses": 2,
+      "misses": 1,
       "invalidations": 0
     },
     "analyzer_capabilities": {
@@ -154,23 +158,7 @@
       },
       "changed_files": [
         {
-          "path": ".ctxproof-contract.toml",
-          "detected_language": "unknown",
-          "registered_language": null,
-          "registered_level": null,
-          "capability_level": "unsupported",
-          "parser_backend": "none"
-        },
-        {
           "path": "src/orders.py",
-          "detected_language": "python",
-          "registered_language": "Python",
-          "registered_level": "ast",
-          "capability_level": "ast-aware",
-          "parser_backend": "python-stdlib-ast"
-        },
-        {
-          "path": "tests/test_orders.py",
           "detected_language": "python",
           "registered_language": "Python",
           "registered_level": "ast",
@@ -179,12 +167,10 @@
         }
       ],
       "changed_by_level": {
-        "ast-aware": 2,
-        "unsupported": 1
+        "ast-aware": 1
       }
     },
     "verification_limitations": [
-      "1 changed file(s) have unregistered extensions and received generic diff checks only (no language parser).",
       "Non-Python analysis scope uses syntax-aware lexical tokenizers or line patterns without external compilation or typechecking.",
       "Passive static checks only: scan does not execute repository code, run test suites, invoke external typecheckers, or query remote vulnerability databases."
     ],

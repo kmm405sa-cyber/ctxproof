@@ -1,4 +1,4 @@
-# Bitbucket Pipelines verification template for CTXPROOF v2.2.0.
+# Bitbucket Pipelines verification template for CTXPROOF v2.3.0.
 # Full git clone depth is required for merge-base diff comparison on pull requests.
 
 image: python:3.12-slim
@@ -16,7 +16,7 @@ definitions:
           - apt-get update && apt-get install -y --no-install-recommends git > /dev/null
           - rm -rf /var/lib/apt/lists/*
           - python -m venv /tmp/ctxproof-venv
-          - /tmp/ctxproof-venv/bin/python -m pip install --no-cache-dir --no-deps "ctxproof==${CTXPROOF_VERSION:-2.2.0}"
+          - /tmp/ctxproof-venv/bin/python -m pip install --no-cache-dir --no-deps "ctxproof==${CTXPROOF_VERSION:-2.3.0}"
           - |
             set -eu
             CTXPROOF="/tmp/ctxproof-venv/bin/ctxproof"

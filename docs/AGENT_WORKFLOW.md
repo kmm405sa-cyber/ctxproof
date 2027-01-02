@@ -118,7 +118,7 @@ statements with all untrusted text escaped. `--format json` emits:
 ```json
 {
   "tool": "ctxproof",
-  "version": "2.1.0",
+  "version": "2.3.0",
   "schema": 1,
   "result": {
     "contract": { "id": "orders-validation", "title": "...", "sha256": "..." },
@@ -145,8 +145,10 @@ statements with all untrusted text escaped. `--format json` emits:
 ## Recommended workflow
 
 ```bash
-# 1. Verify claims without executing anything
+# 1. Verify structured contract claims or natural-language prose without executing commands
 ctxproof agent verify --contract .ctxproof-contract.toml --format json
+ctxproof agent verify --text "Updated src/orders.py and added tests" --format json
+ctxproof agent extract-contract --text "Updated src/orders.py and added tests" -o .ctxproof-contract.toml
 
 # 2. Only for a trusted contract, allow declared checks to execute
 ctxproof agent verify --contract .ctxproof-contract.toml --run-checks

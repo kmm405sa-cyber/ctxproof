@@ -1,7 +1,7 @@
-# CI/CD Templates for CTXPROOF v2.2.0
+# CI/CD Templates for CTXPROOF v2.3.0
 
 Copyable, least-privilege CI/CD pipeline templates and local hook configurations
-for `ctxproof` v2.2.0. Each template runs deterministically offline once `ctxproof`
+for `ctxproof` v2.3.0. Each template runs deterministically offline once `ctxproof`
 is installed and requires zero third-party runtime dependencies for core verification.
 
 ## Template index
@@ -14,7 +14,7 @@ is installed and requires zero third-party runtime dependencies for core verific
 | [Jenkinsfile](Jenkinsfile) | Jenkins (Declarative) | Multibranch PR/branch verification in isolated temp virtualenv, shell-injection-safe `env` binding, JUnit publishing, and external policy/evidence support |
 | [azure-pipelines.yml](azure-pipelines.yml) | Azure Pipelines | PR/push verification with `fetchDepth: 0`, JUnit test results publishing, SARIF/JSON/Markdown pipeline artifacts, and exit code `0`/`1`/`2` handling |
 | [bitbucket-pipelines.yml](bitbucket-pipelines.yml) | Bitbucket Pipelines | Full-depth PR and main verification writing JUnit XML to `test-reports/` and optional `policy check` / `evidence verify` |
-| [.pre-commit-config.yaml](.pre-commit-config.yaml) | `pre-commit` | Staged-change verification hook pinned to `v2.2.0`, local system hook alternative, and optional manual `evidence verify` hook |
+| [.pre-commit-config.yaml](.pre-commit-config.yaml) | `pre-commit` | Staged-change verification hook pinned to `v2.3.0`, local system hook alternative, and optional manual `evidence verify` hook |
 
 ## Shared conventions across templates
 

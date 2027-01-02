@@ -15,7 +15,7 @@ This document describes the `ctxproof` v2.3.0 architecture on `release/v2.3.0`. 
 
 ## Package map
 
-| Module | Responsibility & v2.2.0 Status |
+| Module | Responsibility & v2.3.0 Status |
 |---|---|
 | `ctxproof/__init__.py` | Package version metadata (`2.3.0`) |
 | [ctxproof/cli.py](../ctxproof/cli.py) | Argument parser, command dispatch (`check`, `map`, `context`, `rot`, `instructions`, `docs`, `format`, `hook`, `policy`, `agent`, `evidence`, `mcp`, `completions`), exit codes `0`/`1`/`2` |

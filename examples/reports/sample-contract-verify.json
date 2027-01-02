@@ -1,12 +1,12 @@
 {
   "tool": "ctxproof",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "schema": 1,
   "result": {
     "contract": {
       "id": "sample-01",
       "title": "Update calc helper",
-      "sha256": "ff693cc823348a9ea79477cf56285ef04f813089cdaebfb5c7c7fefe072df983"
+      "sha256": "38e6191218e7af88d6a14be824d64c181c16c08a6e6a6ec0c3547480d669278f"
     },
     "verdict": "verified",
     "verification_state": "VERIFIED",

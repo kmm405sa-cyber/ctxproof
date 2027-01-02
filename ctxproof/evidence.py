@@ -23,7 +23,7 @@ from .signing import SigningError, crypto_available, load_detached_signatures, v
 from .textsafe import clean_inline
 
 EVIDENCE_KIND = "ctxproof-evidence"
-EVIDENCE_ENGINE_VERSION = "2.2.0"
+EVIDENCE_ENGINE_VERSION = __version__
 DEFAULT_EVIDENCE_PATH = ".ctxproof/evidence.json"
 MAX_EVIDENCE_BYTES = DEFAULT_BUDGET.max_manifest_bytes
 _CHUNK = 1024 * 1024

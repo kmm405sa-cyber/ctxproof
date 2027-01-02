@@ -6,8 +6,8 @@
       "tool": {
         "driver": {
           "name": "ctxproof",
-          "version": "2.2.0",
-          "semanticVersion": "2.2.0",
+          "version": "2.3.0",
+          "semanticVersion": "2.3.0",
           "informationUri": "https://github.com/kmm405sa-cyber/ctxproof",
           "rules": [
             {
@@ -326,6 +326,90 @@
               }
             },
             {
+              "id": "ROT001",
+              "shortDescription": {
+                "text": "Stale file path reference in docs or instructions"
+              },
+              "fullDescription": {
+                "text": "Detects backticked or quoted repository-relative file paths in documentation or agent instructions that do not exist in the repository."
+              },
+              "help": {
+                "text": "Detects backticked or quoted repository-relative file paths in documentation or agent instructions that do not exist in the repository.\n\nFix: Update the referenced path to match the current repository layout or remove the stale reference.",
+                "markdown": "**Stale file path reference in docs or instructions**\n\nDetects backticked or quoted repository-relative file paths in documentation or agent instructions that do not exist in the repository.\n\n**Fix:** Update the referenced path to match the current repository layout or remove the stale reference."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "category": "rot",
+                "severity": "warning",
+                "confidence": "high"
+              }
+            },
+            {
+              "id": "ROT002",
+              "shortDescription": {
+                "text": "Stale symbol or signature reference in context"
+              },
+              "fullDescription": {
+                "text": "Detects removed or renamed symbol mentions and function call or signature arity mismatches in documentation or instructions."
+              },
+              "help": {
+                "text": "Detects removed or renamed symbol mentions and function call or signature arity mismatches in documentation or instructions.\n\nFix: Update the documentation or instruction reference to match the current symbol names and parameter signatures.",
+                "markdown": "**Stale symbol or signature reference in context**\n\nDetects removed or renamed symbol mentions and function call or signature arity mismatches in documentation or instructions.\n\n**Fix:** Update the documentation or instruction reference to match the current symbol names and parameter signatures."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "category": "rot",
+                "severity": "warning",
+                "confidence": "high"
+              }
+            },
+            {
+              "id": "ROT003",
+              "shortDescription": {
+                "text": "Version or script reference drift"
+              },
+              "fullDescription": {
+                "text": "Detects stale script references relative to package.json/Makefile or stale explicit version pins relative to pyproject.toml/__version__."
+              },
+              "help": {
+                "text": "Detects stale script references relative to package.json/Makefile or stale explicit version pins relative to pyproject.toml/__version__.\n\nFix: Synchronize documented scripts, commands, and version references with current manifests and package metadata.",
+                "markdown": "**Version or script reference drift**\n\nDetects stale script references relative to package.json/Makefile or stale explicit version pins relative to pyproject.toml/__version__.\n\n**Fix:** Synchronize documented scripts, commands, and version references with current manifests and package metadata."
+              },
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "properties": {
+                "category": "rot",
+                "severity": "info",
+                "confidence": "medium"
+              }
+            },
+            {
+              "id": "ROT004",
+              "shortDescription": {
+                "text": "Contradictory tool or workflow directives"
+              },
+              "fullDescription": {
+                "text": "Detects conflicting tool, package manager, test runner, or workflow directives across documentation and agent instructions."
+              },
+              "help": {
+                "text": "Detects conflicting tool, package manager, test runner, or workflow directives across documentation and agent instructions.\n\nFix: Reconcile contradictory directives across documentation and agent instruction files so guidance is consistent.",
+                "markdown": "**Contradictory tool or workflow directives**\n\nDetects conflicting tool, package manager, test runner, or workflow directives across documentation and agent instructions.\n\n**Fix:** Reconcile contradictory directives across documentation and agent instruction files so guidance is consistent."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "category": "rot",
+                "severity": "warning",
+                "confidence": "medium"
+              }
+            },
+            {
               "id": "RSK001",
               "shortDescription": {
                 "text": "Large change"
@@ -589,7 +673,7 @@
         }
       ],
       "properties": {
-        "repository": "ctxproof-sample-f3u6gi9u",
+        "repository": "ctxproof-sample-v230",
         "diffMode": "worktree",
         "diffLabel": "working tree vs HEAD",
         "score": 94,

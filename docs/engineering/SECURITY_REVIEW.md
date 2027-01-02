@@ -1,10 +1,11 @@
-# Security Review - ctxproof 2.1.0
+# Security Review - ctxproof 2.1.0 – 2.3.0
 
-Review date: 2027-01-02. Scope: complete `ctxproof` v2.1.0 package, new security
+Last reviewed: 2027-01-02. Scope: complete `ctxproof` v2.3.0 package, building on v2.1.0 security
 modules (`budgets.py`, `execsec.py`, `signing.py`, `policy.py`, `test_evidence.py`,
-`cache.py`, `analyzers.py`), hardened existing modules (`paths.py`, `gitio.py`,
-`evidence.py`, `mcp.py`, `agent.py`, `astpy.py`, `rules/*`, `render.py`, `cli.py`),
-packaging, SBOM, and CI/release workflows.
+`cache.py`, `analyzers.py`), v2.2.0 hardening (`lang_parsers.py`, `archives.py`, extended `policy.py` & `test_evidence.py`),
+and v2.3.0 modules (`treesitter_engine.py`, `symbol_map.py`, `token_opt.py`, `context_rot.py`, `rules/rot.py`,
+`instructions.py`, `hooks.py`, `nl_claims.py`, `doc_repair.py`, `diff_format.py`, `packaging/pyinstaller_entry.py`),
+14-tool read-only MCP server (`mcp.py`), CycloneDX SBOM, and CI/release workflows.
 
 ## Baseline audit findings resolved (`B-001`..`B-014`)
 
@@ -25,9 +26,21 @@ packaging, SBOM, and CI/release workflows.
 | `B-013` | Low | Added out-of-repo content-addressed AST cache (`cache.py`, HMAC/SHA-256 tamper invalidation, `--no-cache`) | `test_cache.py` + `benchmark.py` |
 | `B-014` | Low | Added CycloneDX 1.5 SBOM (`generate_sbom.py`), `release.yml` OIDC + provenance workflow template, `[signing]` extra | `ci.yml` / `release.yml` / build smoke |
 
+## v2.2.0 & v2.3.0 Security Hardening Extensions
+
+| Component | Hardening Implemented | Verification Evidence |
+|---|---|---|
+| `lang_parsers.py`, `treesitter_engine.py` | Bounded lexers (`MAX_LEXER_CHARS = 512_000`) strip comments/strings across 15 non-Python languages; optional Tree-sitter (`ctxproof[parsers]`) enforces byte/line/node/depth CST caps with seamless fallback | `test_lang_parsers.py`, `test_treesitter_engine.py`, `fuzz_harness.py` |
+| `archives.py` | Offline `.zip` bundles (`ctxproof-bundle-v1`) block zip-slip traversal, embedded symlinks, duplicate entries, and header/stream zip-bombs; never auto-load embedded trust stores | `test_archives.py`, `fuzz_harness.py` |
+| `instructions.py`, `context_rot.py` | Passive repo-contained audit (`INS001`–`INS006`) flags leaked tokens & piped-shell bypasses without executing files; `ROT001`–`ROT004` avoid symlink escapes & regex backtracking | `test_instructions.py`, `test_context_rot.py` |
+| `hooks.py` | Claude Code `Stop` hook evaluates stdin passively, tracks consecutive blocks outside repo by session ID (`--max-blocks`), and redacts secrets from messages | `test_hooks.py` |
+| `nl_claims.py` | Offline prose claim extractor rejects traversal/DOS device paths & shell metacharacters, classifying subjective/unexecuted claims strictly as `UNVERIFIABLE` | `test_nl_claims.py` |
+| `doc_repair.py`, `diff_format.py` | Default strictly to `--dry-run` / `--check` preview; `--apply` enforces containment/no-symlink writes; external formatters gated by `--allow-tools` + active execution policy | `test_doc_repair.py`, `test_diff_format.py` |
+| `mcp.py` | 14 read-only tools (`readOnlyHint: true`) with 1 MiB message bounds, JSON depth caps, cancellation, and error secret redaction | `test_mcp.py` (`fuzz_harness.py`) |
+
 ## Residual risks & honest scope boundaries
 
 1. **OS sandbox unavailable by default on Windows/macOS:** `restricted-direct` does not provide kernel namespace isolation. Operators needing kernel isolation must run on Linux with `bwrap` or `firejail` and pass `--require-sandbox` (which cleanly fails closed otherwise).
 2. **Heuristic & language limits:** Non-Python rules remain pattern-based; obfuscated payloads can evade regex/AST matching; no inter-procedural taint engine is included.
 3. **TOCTOU outside POSIX `O_NOFOLLOW`/inode checks:** Local processes with write access during verification can still race directory trees or git state (mitigated in `evidence create --run-checks` pre/post comparison).
-4. **POSIX & hosted CI runtime:** Linux container (`bwrap`/`firejail`/symlink) and macOS runs were not executed during this Windows validation pass.
+4. **POSIX & hosted CI runtime:** Linux container (`bwrap`/`firejail`/symlink), native `tree_sitter` grammar wheels, and macOS runs were not executed during this Windows validation pass.

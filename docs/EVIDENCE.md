@@ -34,7 +34,7 @@ stderr and exit `2`.
 
 ## Manifest structure
 
-Schema version `2` (default in v2.1.0), kind `ctxproof-evidence`. JSON Schemas:
+Schema version `2` (default since `v2.1.0`), kind `ctxproof-evidence`. JSON Schemas:
 [schemas/evidence-v2.schema.json](../schemas/evidence-v2.schema.json) and legacy
 [schemas/evidence-v1.schema.json](../schemas/evidence-v1.schema.json).
 
@@ -42,7 +42,7 @@ Schema version `2` (default in v2.1.0), kind `ctxproof-evidence`. JSON Schemas:
 {
   "schema": 2,
   "kind": "ctxproof-evidence",
-  "tool": { "name": "ctxproof", "version": "2.1.0", "engine_version": "2.1.0" },
+  "tool": { "name": "ctxproof", "version": "2.3.0", "engine_version": "2.3.0" },
   "repository": { "name": "acme-orders", "identity": "<64 hex>" },
   "state": {
     "head": "5eb3e2f0b0c9...",
@@ -60,7 +60,7 @@ Schema version `2` (default in v2.1.0), kind `ctxproof-evidence`. JSON Schemas:
   },
   "contract": { "id": "orders-validation", "title": "...", "sha256": "<64 hex>", "path": ".ctxproof-contract.toml", "schema": 2 },
   "policy": { "policy_digest": "<64 hex>", "rules_digest": "<64 hex>", "profile": "default", "fail_on": "error", "external_policy_applied": false },
-  "analyzers": { "python_ast": "cpython-3.12", "line_pattern": "2.1.0", "git_version": "git version ..." },
+  "analyzers": { "python_ast": "cpython-3.12", "line_pattern": "2.3.0", "git_version": "git version ..." },
   "coverage": { "coverage_complete": true, "files_processed": 42, "bytes_processed": 18240, "limit_events": [] },
   "verdict": "verified",
   "verification": { "...": "..." },

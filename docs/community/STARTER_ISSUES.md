@@ -55,7 +55,7 @@ python -m ctxproof check --fail-on error --color never
 ### Issue S4: Add per-rule `helpUri` links and rule tags in SARIF 2.1.0 descriptors
 - **Area:** Reporting (`ctxproof/render.py`, `tests/test_render.py`, `tests/test_render_v2.py`)
 - **Difficulty:** Good First Issue
-- **Background:** `_sarif_rules()` in `ctxproof/render.py` emits all 25 rule descriptors sorted by ID. Adding deterministic `helpUri` anchors and `properties.tags` improves integration with GitHub Code Scanning and IDE SARIF viewers.
+- **Background:** `_sarif_rules()` in `ctxproof/render.py` emits all 29 rule descriptors sorted by ID. Adding deterministic `helpUri` anchors and `properties.tags` improves integration with GitHub Code Scanning and IDE SARIF viewers.
 - **Scope:**
   1. Add deterministic `helpUri` pointing to the rule anchor in repository docs (`docs/REPORT.md#...` under `_INFORMATION_URI`).
   2. Add structured `properties.tags` derived from `rule.category` and `rule.confidence` (for example `["security", "ctxproof", "confidence/high"]`).

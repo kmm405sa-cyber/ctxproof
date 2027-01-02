@@ -1,0 +1,322 @@
+{
+  "environment": {
+    "ctxproof": "2.3.0",
+    "python": "3.11.1",
+    "implementation": "CPython",
+    "platform": "Windows-10-10.0.26300-SP0",
+    "machine": "AMD64",
+    "processor": "AMD64 Family 25 Model 33 Stepping 0, AuthenticAMD",
+    "cpu_count": "16",
+    "git": "git version 2.56.1.windows.1",
+    "date_utc": "2027-01-02T07:28:14Z"
+  },
+  "scenarios": [
+    {
+      "name": "small",
+      "tracked_files": 53,
+      "changed_files": 6,
+      "scan_core": {
+        "median_ms": 1420.56,
+        "min_ms": 1407.94,
+        "max_ms": 1486.08
+      },
+      "peak_memory_mb": 64.53,
+      "incremental_cache": {
+        "cold_ms": 1347.77,
+        "warm_median_ms": 1353.52,
+        "cache_hits": 5
+      },
+      "graph_build": {
+        "median_ms": 32.62,
+        "min_ms": 32.3,
+        "max_ms": 32.95,
+        "nodes": 50,
+        "edges": 47
+      },
+      "findings": 0,
+      "risk_score": 0,
+      "suppressed": 0,
+      "changed_lines": 21,
+      "check_cli_json": {
+        "median_ms": 3365.75,
+        "min_ms": 2053.46,
+        "max_ms": 3389.36,
+        "exit_code": 0,
+        "summary_files": 6,
+        "errors": 0,
+        "warnings": 0
+      },
+      "agent_verify": {
+        "median_ms": 2052.45,
+        "min_ms": 2042.2,
+        "max_ms": 3397.99,
+        "exit_code": 0,
+        "verdict": "verified"
+      },
+      "evidence_create": {
+        "median_ms": 5816.08,
+        "min_ms": 3407.36,
+        "max_ms": 5842.31,
+        "exit_code": 0
+      },
+      "evidence_verify": {
+        "median_ms": 1907.18,
+        "min_ms": 1874.95,
+        "max_ms": 3130.99,
+        "exit_code": 0,
+        "status": "valid",
+        "verdict": "verified"
+      },
+      "render": {
+        "times_ms": {
+          "text": {
+            "median_ms": 0.03,
+            "min_ms": 0.02,
+            "max_ms": 0.09
+          },
+          "json": {
+            "median_ms": 0.14,
+            "min_ms": 0.13,
+            "max_ms": 0.18
+          },
+          "markdown": {
+            "median_ms": 0.14,
+            "min_ms": 0.14,
+            "max_ms": 0.17
+          },
+          "sarif": {
+            "median_ms": 0.79,
+            "min_ms": 0.76,
+            "max_ms": 1.04
+          },
+          "html": {
+            "median_ms": 0.18,
+            "min_ms": 0.17,
+            "max_ms": 0.22
+          },
+          "junit": {
+            "median_ms": 0.09,
+            "min_ms": 0.09,
+            "max_ms": 0.16
+          }
+        },
+        "bytes": {
+          "text": 537,
+          "json": 5036,
+          "markdown": 1398,
+          "sarif": 32496,
+          "html": 7901,
+          "junit": 879
+        }
+      }
+    },
+    {
+      "name": "medium",
+      "tracked_files": 503,
+      "changed_files": 51,
+      "scan_core": {
+        "median_ms": 2351.2,
+        "min_ms": 2346.2,
+        "max_ms": 2356.1
+      },
+      "peak_memory_mb": 65.32,
+      "incremental_cache": {
+        "cold_ms": 2019.12,
+        "warm_median_ms": 1895.97,
+        "cache_hits": 50
+      },
+      "graph_build": {
+        "median_ms": 352.18,
+        "min_ms": 351.46,
+        "max_ms": 352.9,
+        "nodes": 500,
+        "edges": 497
+      },
+      "findings": 1,
+      "risk_score": 15,
+      "suppressed": 0,
+      "changed_lines": 201,
+      "check_cli_json": {
+        "median_ms": 3829.26,
+        "min_ms": 2691.05,
+        "max_ms": 4016.07,
+        "exit_code": 0,
+        "summary_files": 51,
+        "errors": 0,
+        "warnings": 1
+      },
+      "agent_verify": {
+        "median_ms": 2610.28,
+        "min_ms": 2521.13,
+        "max_ms": 3783.44,
+        "exit_code": 0,
+        "verdict": "verified"
+      },
+      "evidence_create": {
+        "median_ms": 6653.87,
+        "min_ms": 4241.12,
+        "max_ms": 6880.76,
+        "exit_code": 0
+      },
+      "evidence_verify": {
+        "median_ms": 2229.38,
+        "min_ms": 2161.35,
+        "max_ms": 3438.57,
+        "exit_code": 0,
+        "status": "valid",
+        "verdict": "verified"
+      },
+      "render": {
+        "times_ms": {
+          "text": {
+            "median_ms": 0.06,
+            "min_ms": 0.05,
+            "max_ms": 0.13
+          },
+          "json": {
+            "median_ms": 0.41,
+            "min_ms": 0.39,
+            "max_ms": 0.5
+          },
+          "markdown": {
+            "median_ms": 0.66,
+            "min_ms": 0.57,
+            "max_ms": 0.81
+          },
+          "sarif": {
+            "median_ms": 0.74,
+            "min_ms": 0.72,
+            "max_ms": 0.76
+          },
+          "html": {
+            "median_ms": 0.56,
+            "min_ms": 0.52,
+            "max_ms": 0.72
+          },
+          "junit": {
+            "median_ms": 0.16,
+            "min_ms": 0.15,
+            "max_ms": 0.28
+          }
+        },
+        "bytes": {
+          "text": 691,
+          "json": 18100,
+          "markdown": 4686,
+          "sarif": 33102,
+          "html": 14174,
+          "junit": 1069
+        }
+      }
+    },
+    {
+      "name": "large",
+      "tracked_files": 1503,
+      "changed_files": 101,
+      "scan_core": {
+        "median_ms": 4323.96,
+        "min_ms": 4291.17,
+        "max_ms": 4526.79
+      },
+      "peak_memory_mb": 65.79,
+      "incremental_cache": {
+        "cold_ms": 3059.19,
+        "warm_median_ms": 3027.48,
+        "cache_hits": 100
+      },
+      "graph_build": {
+        "median_ms": 1045.97,
+        "min_ms": 1044.3,
+        "max_ms": 1047.63,
+        "nodes": 1500,
+        "edges": 1497
+      },
+      "findings": 1,
+      "risk_score": 15,
+      "suppressed": 0,
+      "changed_lines": 401,
+      "check_cli_json": {
+        "median_ms": 4951.77,
+        "min_ms": 3565.86,
+        "max_ms": 4959.02,
+        "exit_code": 0,
+        "summary_files": 101,
+        "errors": 0,
+        "warnings": 1
+      },
+      "agent_verify": {
+        "median_ms": 3610.83,
+        "min_ms": 3588.34,
+        "max_ms": 4849.37,
+        "exit_code": 0,
+        "verdict": "verified"
+      },
+      "evidence_create": {
+        "median_ms": 8380.24,
+        "min_ms": 6747.11,
+        "max_ms": 8529.87,
+        "exit_code": 0
+      },
+      "evidence_verify": {
+        "median_ms": 2903.47,
+        "min_ms": 2868.88,
+        "max_ms": 4096.47,
+        "exit_code": 0,
+        "status": "valid",
+        "verdict": "verified"
+      },
+      "render": {
+        "times_ms": {
+          "text": {
+            "median_ms": 0.06,
+            "min_ms": 0.05,
+            "max_ms": 0.14
+          },
+          "json": {
+            "median_ms": 0.67,
+            "min_ms": 0.65,
+            "max_ms": 0.77
+          },
+          "markdown": {
+            "median_ms": 0.98,
+            "min_ms": 0.97,
+            "max_ms": 1.01
+          },
+          "sarif": {
+            "median_ms": 0.76,
+            "min_ms": 0.74,
+            "max_ms": 0.86
+          },
+          "html": {
+            "median_ms": 0.89,
+            "min_ms": 0.87,
+            "max_ms": 0.94
+          },
+          "junit": {
+            "median_ms": 0.15,
+            "min_ms": 0.14,
+            "max_ms": 0.18
+          }
+        },
+        "bytes": {
+          "text": 692,
+          "json": 31555,
+          "markdown": 7988,
+          "sarif": 33102,
+          "html": 20726,
+          "junit": 1069
+        }
+      }
+    }
+  ],
+  "notes": [
+    "Disposable repositories created in a temporary directory.",
+    "Each timing is the median of 3 CLI/in-process runs (renderers: 5).",
+    "CLI timings include Python process startup and git subprocesses.",
+    "Use --fail-on never for benchmarks; findings are not forced to zero."
+  ],
+  "heavy_ast_binary": {
+    "scan_core": 1624.47,
+    "binary_bytes": 262144
+  }
+}

@@ -1,30 +1,23 @@
 # CTXPROOF Implementation Status
 
-Last updated: 2027-01-01 (completion of 2.0.0 implementation, extended validation
-and release publication).
+Last updated: 2027-01-02 (`ctxproof` v2.3.0 release preparation on `release/v2.3.0`; full historical tracking in [V2_3_PROGRESS.md](V2_3_PROGRESS.md)).
 
 ## Current Milestone
 
-**2.0.0 implemented, validated and released as git tag `v2.0.0` and GitHub Release.**
-All phases P0-P13 are done. The release is available from the
-[GitHub Release](https://github.com/kmm405sa-cyber/ctxproof/releases/tag/v2.0.0)
-with wheel, source distribution and `SHA256SUMS` assets; it is not published to
-PyPI. Release details are tracked in [RELEASE_READINESS.md](RELEASE_READINESS.md).
+**`ctxproof` v2.3.0 implemented and validated locally on Windows; preparing `main` merge, tag `v2.3.0`, GitHub Release, and distribution artifacts.**
+See [RELEASE_READINESS.md](RELEASE_READINESS.md) and [CHANGELOG.md](../../CHANGELOG.md) for v2.1.0–v2.3.0 evolution.
 
-- Version: `2.0.0` (`ctxproof/__init__.py`, `pyproject.toml`).
-- Tests: **313 collected on six local configurations**: Windows 11 /
-  CPython 3.11.1, 3.12.16 and 3.13.18 (310 passed, 3 symlink tests skipped, 0
-  failures/errors each) and Linux containers / CPython 3.11.18, 3.12.16 and 3.13.18
-  (313 passed, 0 skipped, 0 failures/errors each).
-- Rules: **21** across 8 categories, each with confidence metadata.
-- Runtime dependencies: **0** (Python 3.11+ standard library + local `git`).
-- Self-scan: **0 errors**, 1 warning (`RSK001`, the original 2.0 change size itself),
-  exit `0` at `--fail-on error`; clean worktree after commits: 0 findings.
-- Packaging: isolated wheel and sdist builds, isolated installs and installed-entry
-  smoke tests passed; JSON Schemas validated with `jsonschema` 4.26.0 (Draft
-  2020-12), negative controls rejected.
-- Hosted CI: not executed during this validation; workflow pinned, reviewed and
-  every command executed locally. macOS was not executed locally.
+- Version: `2.3.0` (`ctxproof/__init__.py`, `pyproject.toml`).
+- Tests: **554 collected locally on Windows 11 (`CPython 3.11.1`, `.venv`)** (`550 passed, 4 Windows symlink skips, 0 failures/errors`), alongside Hypothesis fuzzing (`1,650` examples across `11` targets, `0` failures).
+- Rules: **29** across **9** categories (`SP*`, `SEC*`, `DOC*`, `ROT*`, `TST*`, `AST*`, `QLT*`, `RSK*`, `DEP*`, `REPO*`), plus `INS001`–`INS006` instruction audits (`ctxproof instructions`).
+- Runtime dependencies: **0** (Python 3.11+ standard library + local `git`; optional extras `[signing]` and `[parsers]`).
+- Delivered v2.3.0 milestones (`V23-01`–`V23-11`): Tree-sitter engine (`ctxproof/treesitter_engine.py`), Repository Symbol Map (`ctxproof map`), Token Optimization Engine (`ctxproof context` / `pack`), Context Rot Detection (`ROT001`–`ROT004`, `ctxproof rot`), Agent Instructions Validator (`ctxproof instructions`), Claude Code Stop Hook (`ctxproof hook claude-stop`), Natural Language Claim Verification (`agent verify --text`, `extract-contract`), Dry-Run Docs Repair (`ctxproof docs repair`), Diff-Scoped Formatting (`ctxproof format`), 14-tool read-only MCP server, and PyInstaller native binary automation (`scripts/build_binary.py`).
+
+---
+
+## Historical v2.0.0 Foundation (Archived Reference)
+
+**2.0.0 implemented, validated and released as git tag `v2.0.0` (2027-01-01).**
 
 ## Task Board
 
@@ -45,25 +38,29 @@ PyPI. Release details are tracked in [RELEASE_READINESS.md](RELEASE_READINESS.md
 | P12 | Validation, benchmark, packaging, readiness record | Required | P10, P11 | done | `scripts/benchmark.py`, `scripts/check_links.py`, `TEST_RESULTS.md`, `BENCHMARK_RESULTS.md`, `RELEASE_READINESS.md` | full suite on Windows CPython 3.11.1/3.12.16/3.13.18 and Linux containers CPython 3.11.18/3.12.16/3.13.18, wheel and sdist smoke, JSON Schema validation, benchmark | all |
 | P13 | Push commits, tag `v2.0.0`, publish GitHub Release | Required | P12 | done: commits pushed to `main` without force, annotated tag `v2.0.0` pushed, GitHub Release published with wheel, sdist and `SHA256SUMS`; PyPI not attempted (no credentials) | git history and GitHub Release | - | `RELEASE_READINESS.md` |
 
-## Delivered CLI surface
+## Delivered CLI surface (v2.3.0)
 
 `check` (alias `scan`), `rules`, `explain`, `init`, `doctor`, `baseline`, `graph`,
-`impact`, `agent verify`, `agent template`, `evidence create`, `evidence verify`,
-`mcp`. Global `-C/--directory` must appear before the subcommand.
+`impact`, `map`, `context` (alias `pack`), `rot`, `instructions` (`check`), `docs repair`,
+`format`, `hook claude-stop`, `hook install-claude`, `agent verify` (`--contract` or `--text`),
+`agent template`, `agent extract-contract`, `evidence create`, `evidence verify`,
+`evidence keygen`, `evidence sign`, `evidence bundle`, `evidence verify-bundle`,
+`policy check`, `policy sign`, `policy verify`, `completions`, and `mcp` (14 read-only tools).
+Global `-C/--directory` appears before or cleanly scoped to subcommands.
 
-## Deferred / Not Implemented in 2.0.0
+## Deferred beyond v2.3.0 / Not Implemented
 
 | Item | Reason | Tracking |
 |---|---|---|
 | Local web dashboard | Scope control; no web UI in lightweight core | roadmap, ADR-011 |
 | VS Code extension | Requires separate Node packaging and marketplace authorization | roadmap, ADR-011 |
 | GitHub App | Requires external app registration and credentials | roadmap, ADR-011 |
-| Tree-sitter / multi-language AST | Optional third-party parsers conflict with zero-dependency core | roadmap, ADR-009, ADR-011 |
-| Data-flow/taint analysis | Requires deeper language semantics; risk of unsound claims | roadmap, ADR-011 |
-| Online vulnerability DB / SBOM / license analysis | Network-dependent optional feature | roadmap, ADR-011 |
-| in-toto/SLSA signing | Requires optional crypto/signing tooling and trust distribution | roadmap, ADR-005, ADR-011, F-024 |
+| Tree-sitter / multi-language AST | Core remains zero-dependency stdlib AST + 15 lexical tokenizers; optional `tree-sitter` CST grammars (`[parsers]`) supported in `v2.3.0` (`ctxproof/treesitter_engine.py`) | `treesitter_engine.py`, ADR-009 |
+| Data-flow/taint analysis | Intraprocedural Python AST flow heuristic added in `v2.2.0`; whole-program interprocedural taint remains deferred | `astpy.py`, `THREAT_MODEL.md` |
+| Online vulnerability DB / license analysis | Network-dependent optional feature (`DEP002` + `blocked_packages` cover offline signals) | `THREAT_MODEL.md`, ADR-011 |
+| in-toto/SLSA signing | Optional Ed25519 manifest/policy signing, trust stores, revocation, and `.zip` verification bundles shipped in `v2.1.0`–`v2.2.0`; transparency-log integration deferred | `SIGNING.md`, `archives.py` |
 | Sandboxed plugin ecosystem | Execution security cannot be guaranteed in-process | roadmap, ADR-011 |
-| SBOM and signing artifacts | Deferred packaging/trust hardening; release artifact SHA-256 checksums are generated as `SHA256SUMS` on the GitHub Release | F-013, F-024, `RELEASE_READINESS.md` |
+| Native binary distribution | Standalone Windows `ctxproof.exe` built and smoke-tested locally in `v2.3.0`; Linux/macOS CI workflows defined but unverified locally | `NATIVE_BINARIES.md`, `release-binaries.yml` |
 
 ## Unverified items and limitations
 

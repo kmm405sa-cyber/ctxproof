@@ -1,45 +1,39 @@
-# CTXPROOF v2.2.0 — Benchmark Results
+# CTXPROOF v2.3.0 Local Benchmark Results
 
-Recorded: 2027-01-02 (disposable temporary Git repositories via `scripts/benchmark.py`).
+**Run date (UTC):** `2027-01-02T07:28:14Z`  
+**Version:** `ctxproof 2.3.0` (branch `release/v2.3.0`)  
+**Host environment:** Windows 11 (`Windows-10-10.0.26300-SP0`), `AMD64` (`16` logical CPUs), `CPython 3.11.1`, `git version 2.56.1.windows.1`  
+**Methodology:** [scripts/benchmark.py](../../scripts/benchmark.py) (`--json-out docs/engineering/benchmark-v2.3.0.json`), measuring disposable temporary Git repositories with working-tree edits across `small` (`53`), `medium` (`503`), and `large` (`1,503`) tracked files plus `heavy_ast_binary`. Each core/CLI timing is the median of 3 runs (graph build: 2 runs; renderers: 5 runs). Raw machine-readable output is stored in [benchmark-v2.3.0.json](benchmark-v2.3.0.json).
 
-## Environment
+---
 
-| Item | Value |
-|---|---|
-| Tool | `ctxproof 2.2.0` |
-| Python | CPython `3.11.1` |
-| Operating system | `Windows-10-10.0.26300-SP0` (`AMD64`) |
-| Git | `git version 2.56.1.windows.1` |
-| Command | `python scripts/benchmark.py --json-out docs/engineering/benchmark-v2.2.0.json` |
+## End-to-End Timing Summary
 
-## Scenarios
+| Scenario | Tracked files | Changed files / lines | Findings / Risk | Scan no-cache (ms) | Scan warm cache (ms) | Cache speedup vs no-cache | Graph build (ms) | CLI `check --json` (ms) | `agent verify` (ms) | `evidence create` (ms) | `evidence verify` (ms) | Peak traced heap |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `small` | 53 | 6 / 21 | 0 / 0 | 1,420.56 | 1,353.52 (`5` hits) | `4.7%` | 32.62 (`50n`/`47e`) | 3,365.75 | 2,052.45 | 5,816.08 | 1,907.18 | 64.53 MB |
+| `medium` | 503 | 51 / 201 | 1 / 15 | 2,351.20 | 1,895.97 (`50` hits) | `19.4%` | 352.18 (`500n`/`497e`) | 3,829.26 | 2,610.28 | 6,653.87 | 2,229.38 | 65.32 MB |
+| `large` | 1,503 | 101 / 401 | 1 / 15 | 4,323.96 | 3,027.48 (`100` hits) | `30.0%` | 1,045.97 (`1,500n`/`1,497e`) | 4,951.77 | 3,610.83 | 8,380.24 | 2,903.47 | 65.79 MB |
 
-| Scenario | Tracked files | Changed files | Changed lines | Findings |
-|---|---:|---:|---:|---:|
-| `small` | 53 | 6 | 21 | 0 |
-| `medium` | 503 | 51 | 201 | 1 (`RSK001`) |
-| `large` | 1,503 | 101 | 401 | 1 (`RSK001`) |
-| `heavy_ast_binary` | ~246 | 42 | 120+ async defs | 1 (`RSK001`), 262 KiB binary asset |
+- **`heavy_ast_binary`:** `1,624.47 ms` core no-cache scan over a `120`-module repository modified with `60` async typed Python functions and a `262,144 B` binary file (`coverage_complete` preserved; binary excluded cleanly from UTF-8 parsing).
+- **Peak memory stability:** `tracemalloc` peak traced allocation remained flat across a 28x increase in tracked files (`64.53 MB` on `small` to `65.79 MB` on `large`, comparable to the `64.24`–`65.47 MB` range observed in `v2.2.0`).
 
-## End-to-End Timings (Median ms)
+---
 
-| Scenario | Scan (cold) | Scan (warm) | CLI `check` | Agent verify | Evidence create | Evidence verify | Peak mem | Graph build |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `small` | 467.25 | 438.23 (`5` hits) | 617.20 | 619.11 | 1,030.80 | 585.15 | 64.24 MB | 32.89 ms (50n/47e) |
-| `medium` | 945.46 | 709.89 (`50` hits) | 918.93 | 915.09 | 1,630.71 | 884.44 | 65.23 MB | 326.57 ms (500n/497e) |
-| `large` | 1,829.34 | 1,234.71 (`100` hits) | 1,449.44 | 1,442.76 | 2,810.92 | 1,539.20 | 65.47 MB | 977.04 ms (1,500n/1,497e) |
-| `heavy_ast_binary` | 713.54 | — | — | — | — | — | — | — |
+## Renderer Median Latency & Payload Size
 
-### Renderer Timings & Output Sizes
+SARIF 2.1.0 output in `v2.3.0` embeds all **29 rule descriptors** (up from 25 in `v2.2.0`), while JSON schema 2 reports add `ROT001`–`ROT004` to `rules_enabled` and expanded analyzer metadata.
 
-| Scenario | text | json | markdown | sarif | html | junit |
+| Scenario | `text` | `json` | `markdown` | `sarif` (29 rules) | `html` | `junit` |
 |---|---|---|---|---|---|---|
-| `small` | 0.03 ms / 537 B | 0.14 ms / 4,971 B | 0.23 ms / 1,398 B | 0.63 ms / 27,370 B | 0.17 ms / 7,901 B | 0.09 ms / 879 B |
-| `medium` | 0.06 ms / 691 B | 0.42 ms / 18,035 B | 0.54 ms / 4,686 B | 0.65 ms / 27,976 B | 0.53 ms / 14,174 B | 0.15 ms / 1,069 B |
-| `large` | 0.06 ms / 692 B | 0.69 ms / 31,490 B | 1.00 ms / 7,988 B | 0.66 ms / 27,976 B | 0.88 ms / 20,726 B | 0.15 ms / 1,069 B |
+| `small` | `0.03 ms` / `537 B` | `0.14 ms` / `5,036 B` | `0.14 ms` / `1,398 B` | `0.79 ms` / `32,496 B` | `0.18 ms` / `7,901 B` | `0.09 ms` / `879 B` |
+| `medium` | `0.06 ms` / `691 B` | `0.41 ms` / `18,100 B` | `0.66 ms` / `4,686 B` | `0.74 ms` / `33,102 B` | `0.56 ms` / `14,174 B` | `0.16 ms` / `1,069 B` |
+| `large` | `0.06 ms` / `692 B` | `0.67 ms` / `31,555 B` | `0.98 ms` / `7,988 B` | `0.76 ms` / `33,102 B` | `0.89 ms` / `20,726 B` | `0.15 ms` / `1,069 B` |
 
-## Comparison vs. CTXPROOF v2.1.0 Baseline
+---
 
-- Cold scans improved slightly on `small` (`467.25 ms` vs `504.02 ms`), `medium` (`945.46 ms` vs `997.45 ms`), and `heavy_ast_binary` (`713.54 ms` vs `746.08 ms`); `large` cold scan increased `4.8%` (`1,829.34 ms` vs `1,744.97 ms`) with additional `analyzer_capabilities` / `finding_explanations` computation, while `large` warm scan stayed essentially identical (`1,234.71 ms` vs `1,233.31 ms`).
-- JSON and Markdown outputs grew due to v2.2.0 explainability metadata (`analyzer_capabilities`, `verification_limitations`, `finding_explanations`), and SARIF grew from `24,377 B` to `27,976 B` to register `25` rules (up from `22`).
-- Peak `tracemalloc` heap stayed flat at `64.24`–`65.47 MB` across 53 to 1,503 files.
+## Notes & Limitations
+
+- Single-machine measurements are hardware- and OS-process-creation-bound (`Windows` spawns child `python` and `git` processes with higher overhead than Linux fork/exec).
+- Out-of-repo incremental AST caching (`cache.py`) reduced core scan latency by **`19.4%`** on `medium` and **`30.0%`** on `large`, while cold/warm equality uses `min`/`median` across 3 repeats.
+- All scenarios evaluated 29 enabled rules (`default` profile) including context rot detection (`ROT001`–`ROT004`) over changed files and documentation.

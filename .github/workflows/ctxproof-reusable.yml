@@ -1,6 +1,6 @@
 name: CTXPROOF Reusable Verification
 
-# Reusable least-privilege verification workflow for CTXPROOF v2.2.0.
+# Reusable least-privilege verification workflow for CTXPROOF v2.3.0.
 # Security model:
 #   - Minimal permissions: contents: read, security-events: write.
 #   - Declares no secrets so untrusted pull requests cannot access credentials.
@@ -52,10 +52,10 @@ on:
         type: string
         default: "3.12"
       ctxproof-version:
-        description: "ctxproof PyPI version (e.g. 2.2.0), or 'local' to run from the checked-out repository."
+        description: "ctxproof PyPI version (e.g. 2.3.0), or 'local' to run from the checked-out repository."
         required: false
         type: string
-        default: "2.2.0"
+        default: "2.3.0"
       verify-evidence:
         description: "Run ctxproof evidence verify against an existing state-bound evidence manifest."
         required: false

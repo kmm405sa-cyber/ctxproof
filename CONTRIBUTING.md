@@ -61,25 +61,27 @@ python -m venv .venv-smoke
 
 | Path | Purpose |
 |---|---|
-| `ctxproof/catalog.py` | Single source of truth for the 25 rules: ID, severity, category, confidence, summary, and fix |
+| `ctxproof/catalog.py` | Single source of truth for the 29 rules: ID, severity, category, confidence, summary, and fix |
 | `ctxproof/budgets.py`, `ctxproof/execsec.py` | Resource budgets, bounded JSON/XML parsers, env allowlists, secret redaction, cross-platform resource bounds & sandbox probes |
 | `ctxproof/policy.py`, `ctxproof/signing.py` | External trusted policies (`extends`, package/risk/claim rules) and optional Ed25519 manifest & policy signing/trust-store verification |
 | `ctxproof/archives.py` | Zip-slip/symlink/zip-bomb-safe archive inspection and deterministic `ctxproof-bundle-v1` offline verification bundles |
 | `ctxproof/gitio.py`, `ctxproof/diffparse.py` | Hardened read-only Git wrapper, submodule inspection, unified diff parser |
 | `ctxproof/context.py`, `ctxproof/cache.py` | Lazy bounded repository snapshot and integrity-checked out-of-repo incremental cache |
-| `ctxproof/rules/` | Rule implementations with per-rule error isolation (`rules_failed`) |
-| `ctxproof/astpy.py`, `ctxproof/lang_parsers.py`, `ctxproof/analyzers.py`, `ctxproof/languages.py` | Python AST semantic/dataflow/CFG/security checks, 15 lexical `syntax-aware` language tokenizers, optional `tree-sitter` detection, and honest capability reporting |
+| `ctxproof/rules/` | Rule implementations (`security`, `documentation`, `tests`, `python_ast`, `rot`, `hygiene`, `risk`) with per-rule isolation (`rules_failed`) |
+| `ctxproof/astpy.py`, `ctxproof/lang_parsers.py`, `ctxproof/treesitter_engine.py`, `ctxproof/analyzers.py`, `ctxproof/languages.py` | Python AST semantic/dataflow/CFG/security checks, 15 lexical `syntax-aware` language tokenizers, optional bounded Tree-sitter CST engine (`ctxproof[parsers]`), and honest capability reporting |
+| `ctxproof/symbol_map.py`, `ctxproof/token_opt.py`, `ctxproof/context_rot.py`, `ctxproof/instructions.py` | Repository symbol index (`ctxproof map`), deterministic token-budget context packer (`ctxproof context`), context rot detector (`ROT001`–`ROT004`), and agent instruction auditor (`INS001`–`INS006`) |
+| `ctxproof/doc_repair.py`, `ctxproof/diff_format.py`, `ctxproof/hooks.py`, `ctxproof/nl_claims.py` | Dry-run-first Markdown repair (`docs repair`), diff-scoped formatting (`format`), Claude Code `Stop` hook integration (`hook`), and offline natural-language claim extraction/verification (`nl_claims`) |
 | `ctxproof/model.py`, `ctxproof/assessment.py` | Data model, fingerprints, scoring, report schema 2, `ctxproof-risk-v1` |
 | `ctxproof/config.py`, `profiles.py`, `suppressions.py` | Strict schema 1/2 config, profiles, env precedence, suppressions, and baselines |
 | `ctxproof/scanner.py`, `ctxproof/depgraph.py` | Scan orchestration, path collisions, import graph, and impact analysis |
 | `ctxproof/agent.py`, `ctxproof/test_evidence.py`, `ctxproof/evidence.py` | Schema 1/2 task contracts, 15 claim kinds, 7 verification states, JUnit/TAP/unittest/pytest collectors + fabrication checks, evidence v2 & bundles |
-| `ctxproof/mcp.py`, `ctxproof/render.py`, `ctxproof/cli.py` | Bounded 9-tool read-only MCP stdio server, renderers (`text`, `json`, `markdown`, `sarif`, `html`, `junit`, `github`), CLI commands & completions |
+| `ctxproof/mcp.py`, `ctxproof/render.py`, `ctxproof/cli.py` | Bounded 14-tool read-only MCP stdio server, renderers (`text`, `json`, `markdown`, `sarif`, `html`, `junit`, `github`), CLI commands & completions |
 | `ctxproof/textsafe.py`, `paths.py`, `mdlinks.py` | Output sanitization, containment-safe paths, Markdown link extraction |
 | `tests/` | `unittest` suite with real temporary Git repositories |
 | `schemas/` | JSON Schema definitions for report v2 and evidence v1 / v2 |
 | `examples/` | Configuration, contracts, CI provider workflows (`examples/ci/`), policies (`examples/policies/`), pre-commit, and agent templates |
 | `docs/` | User guides, migration guide, comparison, roadmap, static docs site (`docs/site/`), and engineering records |
-| `scripts/` | Local validation, fuzzing, mutation, SBOM, link-check, and benchmark utilities (no runtime dependency) |
+| `packaging/`, `scripts/` | PyInstaller native binary entry point (`packaging/pyinstaller_entry.py`), release binary builder (`scripts/build_binary.py`), local validation, fuzzing, mutation, SBOM, link-check, and benchmark utilities (no runtime dependency) |
 
 ## Making a change
 

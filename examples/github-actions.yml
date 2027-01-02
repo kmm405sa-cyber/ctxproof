@@ -1,6 +1,6 @@
 # Example workflow using the repository's composite action from a checked-out copy.
 # If ctxproof lives in another repository, replace `uses: ./` with a pinned
-# release reference such as `kmm405sa-cyber/ctxproof@v2.1.0` once published.
+# release reference such as `kmm405sa-cyber/ctxproof@v2.3.0` once published.
 name: Verify
 
 on:

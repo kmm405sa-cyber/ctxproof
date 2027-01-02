@@ -4,11 +4,11 @@
 
 | Metric | Value |
 |---|---|
-| Repository | `ctxproof-sample-f3u6gi9u` |
+| Repository | `ctxproof-sample-v230` |
 | Diff | working tree vs HEAD |
 | Profile | `default` |
-| Files changed | 3 |
-| Lines changed | +26 / -1 |
+| Files changed | 1 |
+| Lines changed | +5 / -2 |
 | Findings | 0 errors · 1 warning · 1 info |
 | Suppressed | 0 |
 | Risk | moderate risk driven by correctness (1 warning), documentation (1 info) |
@@ -37,16 +37,13 @@
 
 - **Optional tree-sitter:** not installed
 - **Registered parsers:** 16
-- **Changed files by level:** ast-aware: 2, unsupported: 1
+- **Changed files by level:** ast-aware: 1
 
 | File | Language | Capability | Backend |
 |---|---|---|---|
-| `.ctxproof-contract.toml` | unknown | `unsupported` | `none` |
 | `src/orders.py` | Python | `ast-aware` | `python-stdlib-ast` |
-| `tests/test_orders.py` | Python | `ast-aware` | `python-stdlib-ast` |
 
 ## Verification limitations
 
-- 1 changed file(s) have unregistered extensions and received generic diff checks only (no language parser).
 - Non-Python analysis scope uses syntax-aware lexical tokenizers or line patterns without external compilation or typechecking.
 - Passive static checks only: scan does not execute repository code, run test suites, invoke external typecheckers, or query remote vulnerability databases.

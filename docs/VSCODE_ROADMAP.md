@@ -1,7 +1,7 @@
 # VS Code Extension Specification & Implementation Roadmap
 
-**Status:** Planned specification — **not implemented or shipped in `v2.2.0`**.  
-Rather than releasing an untested or stub extension alongside `ctxproof` v2.2.0, this document defines the concrete technical architecture, security boundaries, and phased roadmap for a free, offline, lightweight VS Code extension integrating the local `ctxproof` CLI and SARIF 2.1.0 outputs.
+**Status:** Planned specification — **not implemented or shipped in `v2.3.0`**.  
+Rather than releasing an untested or stub extension alongside `ctxproof` v2.3.0, this document defines the concrete technical architecture, security boundaries, and phased roadmap for a free, offline, lightweight VS Code extension integrating the local `ctxproof` CLI and SARIF 2.1.0 outputs.
 
 ---
 
@@ -128,4 +128,4 @@ Rather than releasing an untested or stub extension alongside `ctxproof` v2.2.0,
 
 - Stable JSON Schema 2 report format ([schemas/report-v2.schema.json](../schemas/report-v2.schema.json)), SARIF 2.1.0 output, and Evidence Schema 2 ([schemas/evidence-v2.schema.json](../schemas/evidence-v2.schema.json)).
 - Normalized `VERIFICATION_STATES` and per-claim `confidence_limitations` / `remediation` in [agent.py](../ctxproof/agent.py).
-- Full JSON/MCP parity with the 9 read-only tools in `ctxproof mcp` (`ctxproof_verify_contract`, `ctxproof_sandbox_status`, `ctxproof_policy_status`, and siblings).
+- Full JSON/MCP parity with the 14 read-only tools in `ctxproof mcp` (`ctxproof_verify_contract`, `ctxproof_sandbox_status`, `ctxproof_policy_status`, `ctxproof_symbol_map`, `ctxproof_optimize_context`, `ctxproof_context_rot`, `ctxproof_validate_instructions`, `ctxproof_verify_nl_claims`, and siblings).

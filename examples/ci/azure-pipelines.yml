@@ -1,4 +1,4 @@
-# Azure Pipelines verification template for CTXPROOF v2.2.0.
+# Azure Pipelines verification template for CTXPROOF v2.3.0.
 
 trigger:
   branches:
@@ -14,7 +14,7 @@ pool:
   vmImage: "ubuntu-latest"
 
 variables:
-  ctxproofVersion: "2.2.0"
+  ctxproofVersion: "2.3.0"
   ctxproofProfile: "default"
   ctxproofFailOn: "error"
   # Optional external trusted policy file path outside $(Build.SourcesDirectory)

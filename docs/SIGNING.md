@@ -1,6 +1,6 @@
 # Cryptographic Evidence Signing & Verification
 
-`ctxproof` v2.1.0 separates **integrity** (did bytes change?) from **authenticity**
+`ctxproof` (v2.1.0+) separates **integrity** (did bytes change?) from **authenticity**
 (did a trusted holder of an Ed25519 private key sign this exact verification
 artifact?). SHA-256 digests alone only prove internal consistency and state binding;
 optional Ed25519 signatures let CI runners, release maintainers, or trusted
@@ -92,7 +92,7 @@ ctxproof evidence sign .ctxproof/evidence.json --key ~/.config/ctxproof/ci.priv.
 ```
 
 Legacy schema 1 manifests cannot carry signatures; upgrade to schema 2 manifests
-(the default in v2.1.0).
+(the default since v2.1.0).
 
 ---
 

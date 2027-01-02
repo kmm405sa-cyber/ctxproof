@@ -33,13 +33,22 @@ model, threat table, and residual risks are in
 - **No network access.** The core, CLI, renderers, bundle verifier, and MCP server
   make no HTTP or socket connections, and send no telemetry. No account or API key
   is required.
-- **Read-only by default.** `check`, `baseline`, `graph`, `impact`, `doctor`,
-  `rules`, `explain`, `agent verify`, `evidence verify`, `evidence verify-bundle`,
-  `policy check`, and `mcp` only read repository inputs. Writes happen only for
-  explicit outputs: `ctxproof init` (refuses to overwrite without `--force`),
-  `ctxproof baseline`, `check -o`, `evidence create -o`, `evidence bundle -o`,
-  `agent template -o`, signing commands, and the default evidence manifest. `ctxproof mcp`
-  never writes.
+  - `ctxproof check`, `baseline`, `graph`, `impact`, `doctor`, `map`, `context`,
+    `pack`, `rot`, `instructions`, `rules`, `explain`, `agent verify`,
+    `evidence verify`, `evidence verify-bundle`, `policy check`, and `mcp` only
+    read repository inputs.
+  - `docs repair` and `format` default strictly to read-only `--dry-run` / `--check`
+    previews; writing inside the repository requires explicit `--apply` and
+    containment checks, and external formatters require explicit `--allow-tools` plus
+    active execution policy approval.
+  - `hook claude-stop` reads Claude Code hook payloads passively on stdin without
+    executing tests or editing repository files, enforces a session loop guard
+    (`--max-blocks`), and redacts secret values before emitting stderr/JSON reasons.
+  - Explicit writes happen only for `ctxproof init` (refuses to overwrite without
+    `--force`), `ctxproof baseline`, `check -o`, `evidence create -o`,
+    `evidence bundle -o`, `agent template -o`, `agent extract-contract -o`,
+    `docs repair --apply`, `format --apply`, `hook install-claude --apply`, signing
+    commands, and the default evidence manifest. `ctxproof mcp` never writes.
 - **No implicit code execution.** Repository files — including Python modules,
   JavaScript/TypeScript, Luau, SQL, build scripts, git hooks, configuration, and
   contract files — are parsed as data, never imported or executed during a normal

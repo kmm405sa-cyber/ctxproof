@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/kmm405sa-cyber/ctxproof/main/schemas/evidence-v2.schema.json",
   "title": "ctxproof evidence manifest (schema 2)",
-  "description": "State-bound, versioned, optionally Ed25519-signed verification artifact produced by ctxproof v2.1.0.",
+  "description": "State-bound, versioned, optionally Ed25519-signed verification artifact produced by ctxproof (schema 2).",
   "type": "object",
   "additionalProperties": false,
   "required": [

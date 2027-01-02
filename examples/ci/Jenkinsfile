@@ -1,4 +1,4 @@
-// Declarative Jenkinsfile for CTXPROOF v2.2.0 verification.
+// Declarative Jenkinsfile for CTXPROOF v2.3.0 verification.
 // Requires Python 3.11+ and Git on the Jenkins agent.
 // All shell blocks read parameters through environment variables to avoid Groovy string injection.
 
@@ -17,7 +17,7 @@ pipeline {
     }
 
     environment {
-        CTXPROOF_VERSION = '2.2.0'
+        CTXPROOF_VERSION = '2.3.0'
         CTXPROOF_PROFILE = "${params.PROFILE}"
         CTXPROOF_FAIL_ON = "${params.FAIL_ON}"
         CTXPROOF_VERIFY_EVIDENCE = "${params.VERIFY_EVIDENCE}"

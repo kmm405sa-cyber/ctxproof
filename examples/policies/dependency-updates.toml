@@ -1,0 +1,16 @@
+# Automated Dependency Update Policy (v2.2)
+schema = 1
+
+[policy]
+id = "dependency-updates"
+description = "Constrains automated dependency PRs to manifest/lockfile files and trusted package sources."
+fail_on = "warning"
+required_rules = ["SP001", "SEC001", "SEC002", "DEP001", "DEP002", "QLT001"]
+forbidden_suppressions = ["DEP001", "DEP002", "SEC001", "SEC002"]
+allow_execution = false
+allowed_paths = ["pyproject.toml", "requirements*.txt", "package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "Cargo.toml", "Cargo.lock", "go.mod", "go.sum"]
+allowed_package_sources = ["https://pypi.org/", "https://registry.npmjs.org/", "https://crates.io/"]
+require_fresh_evidence = true
+max_files = 6
+max_lines = 500
+block_config_weakening = true

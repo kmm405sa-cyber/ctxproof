@@ -1,0 +1,17 @@
+# Open-Source Project Maintainer Policy (v2.2)
+schema = 1
+
+[policy]
+id = "opensource-maintainer"
+description = "Balanced verification policy for community pull requests with bounded diffs and test discipline."
+fail_on = "warning"
+required_rules = ["SP001", "SEC001", "SEC002", "AST001", "AST003", "TST002", "TST003", "TST004", "QLT001"]
+forbidden_suppressions = ["SP001", "SEC001", "SEC002", "TST003", "TST004"]
+forbidden_findings = ["SP001", "SEC001", "SEC002", "AST001", "QLT001"]
+min_confidence = "medium"
+allow_execution = false
+require_fresh_evidence = true
+max_files = 25
+max_lines = 1200
+max_risk_score = 70
+block_config_weakening = true

@@ -22,6 +22,7 @@ from .textsafe import clean_inline
 SIGNATURE_FORMAT = "ctxproof-sig-v1"
 SIGNATURE_ALGORITHM = "Ed25519"
 DOMAIN_SEPARATOR = b"ctxproof-evidence-signature-v1\0"
+POLICY_SIGNATURE_DOMAIN = b"ctxproof-policy-signature-v1\0"
 TRUST_STORE_SCHEMA = 1
 _KEY_ID_RE = re.compile(r"^[0-9a-f]{16}$")
 
@@ -60,25 +61,42 @@ def _import_ed25519():
 
 
 def canonical_json_bytes(payload: dict) -> bytes:
-    """Serialize ``payload`` deterministically using canonical sorted-key UTF-8 JSON."""
+    """Serialize ``payload`` deterministically using strict UTF-8 canonical JSON (rejects NaN/Inf)."""
 
-    return json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode(
-        "utf-8"
+    try:
+        rendered = json.dumps(
+            payload,
+            sort_keys=True,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
+    except (ValueError, TypeError) as exc:
+        raise SigningError(f"payload cannot be canonically serialized: {exc}") from exc
+    return rendered.encode("utf-8")
+
+
+def _spki_der(public_key_pem: bytes) -> bytes:
+    _, Ed25519PublicKey, serialization, _ = _import_ed25519()
+    pub = serialization.load_pem_public_key(public_key_pem)
+    if not isinstance(pub, Ed25519PublicKey):
+        raise SigningError("only Ed25519 public keys are supported")
+    return pub.public_bytes(
+        encoding=serialization.Encoding.DER,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
     )
+
+
+def compute_key_fingerprint(public_key_pem: bytes) -> str:
+    """Return full ``sha256:<64-hex>`` SPKI fingerprint for an Ed25519 public key."""
+
+    return "sha256:" + hashlib.sha256(_spki_der(public_key_pem)).hexdigest()
 
 
 def compute_key_id(public_key_pem: bytes) -> str:
     """Compute a deterministic 16-hex key identifier from SPKI DER public key bytes."""
 
-    _, Ed25519PublicKey, serialization, _ = _import_ed25519()
-    pub = serialization.load_pem_public_key(public_key_pem)
-    if not isinstance(pub, Ed25519PublicKey):
-        raise SigningError("only Ed25519 public keys are supported")
-    der = pub.public_bytes(
-        encoding=serialization.Encoding.DER,
-        format=serialization.PublicFormat.SubjectPublicKeyInfo,
-    )
-    return hashlib.sha256(der).hexdigest()[:16]
+    return hashlib.sha256(_spki_der(public_key_pem)).hexdigest()[:16]
 
 
 def ensure_private_key_outside_repo(key_path: Path, repo_root: Path | None) -> None:
@@ -136,6 +154,7 @@ def generate_ed25519_keypair(
     key_id = compute_key_id(public_pem)
     return {
         "key_id": key_id,
+        "key_fingerprint": compute_key_fingerprint(public_pem),
         "algorithm": SIGNATURE_ALGORITHM,
         "private_key": str(private_path),
         "public_key": str(public_path),
@@ -461,3 +480,202 @@ def load_detached_signatures(manifest_path: Path) -> list[dict[str, object]]:
     if isinstance(loaded, list):
         return [s for s in loaded if isinstance(s, dict)]
     raise SigningError(f"malformed detached signature file: {sig_path}")
+
+
+def sign_policy_payload(
+    policy_bytes: bytes,
+    private_key_path: Path,
+    *,
+    signer: str,
+    repo_root: Path | None = None,
+) -> dict[str, object]:
+    """Sign raw TOML policy bytes using ``POLICY_SIGNATURE_DOMAIN`` separation."""
+
+    Ed25519PrivateKey, _, serialization, _ = _import_ed25519()
+    ensure_private_key_outside_repo(private_key_path, repo_root)
+    if not private_key_path.is_file():
+        raise SigningError(f"private key file not found: {private_key_path}")
+    try:
+        priv = serialization.load_pem_private_key(private_key_path.read_bytes(), password=None)
+    except Exception as exc:
+        raise SigningError(f"cannot load private key {private_key_path}: {exc}") from exc
+    if not isinstance(priv, Ed25519PrivateKey):
+        raise SigningError("private key is not an Ed25519 PKCS8 key")
+
+    pub_pem = priv.public_key().public_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    key_id = compute_key_id(pub_pem)
+    digest_bytes = hashlib.sha256(policy_bytes).digest()
+    sig_bytes = priv.sign(POLICY_SIGNATURE_DOMAIN + digest_bytes)
+    return {
+        "schema": 1,
+        "format": SIGNATURE_FORMAT,
+        "algorithm": SIGNATURE_ALGORITHM,
+        "policy_sha256": hashlib.sha256(policy_bytes).hexdigest(),
+        "key_id": key_id,
+        "key_fingerprint": compute_key_fingerprint(pub_pem),
+        "signer": clean_inline(signer) or f"key:{key_id}",
+        "public_key_pem": pub_pem.decode("ascii"),
+        "signature": base64.b64encode(sig_bytes).decode("ascii"),
+    }
+
+
+def write_detached_policy_signature(policy_path: Path, signature_envelope: dict[str, object]) -> Path:
+    """Write detached policy signature envelope beside ``policy_path`` (``<file>.sig.json``)."""
+
+    sig_path = policy_path.with_name(policy_path.name + ".sig.json")
+    sig_path.write_text(
+        json.dumps(signature_envelope, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    return sig_path
+
+
+def load_detached_policy_signature(policy_path: Path) -> dict[str, object] | None:
+    """Read detached policy signature envelope if present."""
+
+    sig_path = policy_path.with_name(policy_path.name + ".sig.json")
+    if not sig_path.is_file():
+        return None
+    try:
+        loaded = parse_json_bounded(sig_path.read_text(encoding="utf-8"), label="policy signature")
+    except Exception as exc:
+        raise SigningError(f"cannot read detached policy signature {sig_path}: {exc}") from exc
+    if not isinstance(loaded, dict):
+        raise SigningError(f"malformed policy signature envelope: {sig_path}")
+    return loaded
+
+
+def verify_policy_signature(
+    policy_bytes: bytes,
+    sig_envelope: dict[str, object] | None,
+    *,
+    trust_store: dict[str, object] | None = None,
+    public_key_pem: bytes | None = None,
+    today: _dt.date | None = None,
+) -> dict[str, object]:
+    """Verify Ed25519 signature over raw policy bytes against trust store or operator PEM."""
+
+    if sig_envelope is None:
+        return {
+            "authenticity": "unsigned",
+            "signature_valid": None,
+            "signer_trusted": None,
+            "signers": [],
+            "reasons": ["policy is unsigned"],
+        }
+    if not crypto_available():
+        return {
+            "authenticity": "unverifiable_no_crypto",
+            "signature_valid": None,
+            "signer_trusted": None,
+            "signers": [],
+            "reasons": ["cannot verify policy signature without optional 'cryptography' extra"],
+        }
+
+    _, Ed25519PublicKey, serialization, InvalidSignature = _import_ed25519()
+    current_date = today or _dt.date.today()
+    if (
+        sig_envelope.get("format") != SIGNATURE_FORMAT
+        or sig_envelope.get("algorithm") != SIGNATURE_ALGORITHM
+    ):
+        return {
+            "authenticity": "invalid_signature",
+            "signature_valid": False,
+            "signer_trusted": False,
+            "signers": [],
+            "reasons": ["unsupported policy signature format or algorithm"],
+        }
+    actual_sha = hashlib.sha256(policy_bytes).hexdigest()
+    if sig_envelope.get("policy_sha256") != actual_sha:
+        return {
+            "authenticity": "invalid_signature",
+            "signature_valid": False,
+            "signer_trusted": False,
+            "signers": [],
+            "reasons": ["policy digest does not match signed policy_sha256"],
+        }
+
+    key_id = sig_envelope.get("key_id")
+    sig_b64 = sig_envelope.get("signature")
+    if not isinstance(key_id, str) or not _KEY_ID_RE.match(key_id) or not isinstance(sig_b64, str):
+        return {
+            "authenticity": "invalid_signature",
+            "signature_valid": False,
+            "signer_trusted": False,
+            "signers": [],
+            "reasons": ["policy signature missing valid key_id or signature bytes"],
+        }
+
+    trusted_map: dict[str, dict[str, object]] = dict(trust_store["trusted"]) if trust_store else {}  # type: ignore[arg-type]
+    revoked_map: dict[str, dict[str, object]] = dict(trust_store["revoked"]) if trust_store else {}  # type: ignore[arg-type]
+    if key_id in revoked_map:
+        return {
+            "authenticity": "revoked_signer",
+            "signature_valid": None,
+            "signer_trusted": False,
+            "signers": [],
+            "reasons": [f"policy signing key {key_id} is revoked ({revoked_map[key_id]['reason']})"],
+        }
+
+    key_source_pem: bytes | None = None
+    is_trusted = False
+    if key_id in trusted_map:
+        entry = trusted_map[key_id]
+        not_after = entry.get("not_after")
+        if isinstance(not_after, str) and current_date > _dt.date.fromisoformat(not_after):
+            return {
+                "authenticity": "invalid_signature",
+                "signature_valid": False,
+                "signer_trusted": False,
+                "signers": [],
+                "reasons": [f"trusted policy signing key {key_id} expired on {not_after}"],
+            }
+        key_source_pem = str(entry["public_key_pem"]).encode("ascii")
+        is_trusted = True
+    elif public_key_pem is not None and compute_key_id(public_key_pem) == key_id:
+        key_source_pem = public_key_pem
+        is_trusted = True
+    elif isinstance(sig_envelope.get("public_key_pem"), str):
+        key_source_pem = str(sig_envelope["public_key_pem"]).encode("ascii")
+
+    if key_source_pem is None:
+        return {
+            "authenticity": "invalid_signature",
+            "signature_valid": False,
+            "signer_trusted": False,
+            "signers": [],
+            "reasons": [f"policy signing key {key_id} public key unavailable"],
+        }
+
+    try:
+        pub = serialization.load_pem_public_key(key_source_pem)
+        if not isinstance(pub, Ed25519PublicKey) or compute_key_id(key_source_pem) != key_id:
+            raise SigningError("policy key mismatch")
+        pub.verify(
+            base64.b64decode(sig_b64.encode("ascii"), validate=True),
+            POLICY_SIGNATURE_DOMAIN + hashlib.sha256(policy_bytes).digest(),
+        )
+    except (InvalidSignature, SigningError, ValueError, TypeError) as exc:
+        return {
+            "authenticity": "invalid_signature",
+            "signature_valid": False,
+            "signer_trusted": False,
+            "signers": [],
+            "reasons": [f"policy signature verification failed ({clean_inline(exc)})"],
+        }
+
+    signer_label = clean_inline(
+        (trusted_map[key_id]["signer"] if key_id in trusted_map else sig_envelope.get("signer"))
+        or f"key:{key_id}"
+    )
+    return {
+        "authenticity": "valid_trusted" if is_trusted else "valid_untrusted",
+        "signature_valid": True,
+        "signer_trusted": is_trusted,
+        "signers": [signer_label],
+        "reasons": [] if is_trusted else [f"policy signed by valid key {key_id} not in trust store"],
+    }

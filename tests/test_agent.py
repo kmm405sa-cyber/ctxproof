@@ -222,7 +222,7 @@ class VerificationTests(unittest.TestCase):
         self.assertEqual(by_id["C1"].evidence["matched"], ["src/app.py"])
         self.assertEqual(by_id["C5"].evidence["kind"], "ast")
         self.assertEqual(by_id["C5"].evidence["line"], 4)
-        self.assertEqual(by_id["C8"].evidence["kind"], "line-pattern")
+        self.assertEqual(by_id["C8"].evidence["kind"], "syntax-aware")
         self.assertIn("no symbol extractor", by_id["C10"].reason)
         self.assertEqual(result.verdict, "failed")
         self.assertEqual(result.counts, {"verified": 6, "refuted": 5, "unverified": 1})

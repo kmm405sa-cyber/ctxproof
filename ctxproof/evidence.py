@@ -12,15 +12,18 @@ from pathlib import Path, PurePosixPath
 
 from . import __version__
 from .agent import Contract, VerificationResult
+from .archives import create_verification_bundle, verify_verification_bundle
 from .budgets import DEFAULT_BUDGET, ResourceLimitError, parse_json_bounded
 from .execsec import detect_sandbox_backends
 from .gitio import GitError, git_version_string, head_commit, inspect_git_state, list_repo_entries
+from .lang_parsers import tree_sitter_available
 from .model import ChangeSet, EVIDENCE_SCHEMA_VERSION, Report
+from .paths import has_unsafe_path_shape
 from .signing import SigningError, crypto_available, load_detached_signatures, verify_manifest_signatures
 from .textsafe import clean_inline
 
 EVIDENCE_KIND = "ctxproof-evidence"
-EVIDENCE_ENGINE_VERSION = "2.1.0"
+EVIDENCE_ENGINE_VERSION = "2.2.0"
 DEFAULT_EVIDENCE_PATH = ".ctxproof/evidence.json"
 MAX_EVIDENCE_BYTES = DEFAULT_BUDGET.max_manifest_bytes
 _CHUNK = 1024 * 1024
@@ -35,7 +38,13 @@ def _sha256_text(text: str) -> str:
 
 
 def _canonical_json(payload: dict) -> str:
-    return json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return json.dumps(
+        payload,
+        sort_keys=True,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
 
 
 def manifest_digest(payload: dict) -> str:
@@ -149,9 +158,13 @@ def worktree_digest(root: Path, entries: list[str]) -> str:
 def normalize_manifest_path(rel: str) -> str:
     """Validate and normalize a repository-relative manifest path."""
 
+    if has_unsafe_path_shape(rel):
+        raise EvidenceError(f"evidence path has unsafe or reserved path shape: {rel}")
     normalized = rel.strip().replace("\\", "/")
     while normalized.startswith("./"):
         normalized = normalized[2:]
+    if has_unsafe_path_shape(normalized):
+        raise EvidenceError(f"evidence path has unsafe or reserved path shape: {rel}")
     pure = PurePosixPath(normalized)
     if not normalized or not pure.parts or pure.is_absolute() or ":" in pure.parts[0]:
         raise EvidenceError(f"evidence path must be relative to the repository: {rel}")
@@ -321,7 +334,9 @@ def build_manifest(
         },
         "analyzers": {
             "python_ast": f"cpython-{platform.python_version()}",
+            "syntax_aware": "ctxproof-lexer-v1",
             "line_pattern": EVIDENCE_ENGINE_VERSION,
+            "optional_parsers": {"tree_sitter": tree_sitter_available()},
             "git_version": clean_inline(git_version_string(root)) if git_version_string(root) else None,
         },
         "coverage": cov,
@@ -457,7 +472,64 @@ def _validate_v2_blocks(manifest: dict[str, object]) -> str | None:
         return "manifest coverage block is malformed"
     if not isinstance(manifest.get("test_evidence"), list):
         return "manifest test_evidence block is malformed"
+    verif = manifest.get("verification")
+    if isinstance(verif, dict) and isinstance(verif.get("claims"), list):
+        seen_ids: set[str] = set()
+        for claim in verif["claims"]:
+            if not isinstance(claim, dict):
+                return "manifest verification claim entry must be an object"
+            cid = str(claim.get("id", ""))
+            if cid in seen_ids:
+                return f"duplicate claim id '{cid}' in manifest verification block"
+            seen_ids.add(cid)
+            if (
+                manifest.get("verdict") == "verified"
+                and claim.get("required") is True
+                and claim.get("status") != "verified"
+            ):
+                return f"contradictory evidence: verdict is 'verified' while required claim '{cid}' is {claim.get('status')!r}"
     return None
+
+
+def export_evidence_bundle(
+    root: Path,
+    manifest_rel: str,
+    bundle_rel: str,
+    *,
+    report_bytes: bytes | None = None,
+    contract_path: Path | None = None,
+    policy_path: Path | None = None,
+) -> dict[str, object]:
+    """Export an evidence manifest and optional artifacts into a deterministic zip bundle."""
+    manifest_disk = _resolve_output(root, manifest_rel)
+    if not manifest_disk.is_file():
+        raise EvidenceError(f"evidence manifest not found: {manifest_rel}")
+    bundle_disk = _resolve_output(root, bundle_rel)
+    detached_path = manifest_disk.with_name(manifest_disk.name + ".sig.json")
+    return create_verification_bundle(
+        bundle_disk,
+        manifest_bytes=manifest_disk.read_bytes(),
+        report_bytes=report_bytes,
+        contract_bytes=contract_path.read_bytes() if contract_path and contract_path.is_file() else None,
+        policy_bytes=policy_path.read_bytes() if policy_path and policy_path.is_file() else None,
+        detached_sig_bytes=detached_path.read_bytes() if detached_path.is_file() else None,
+    )
+
+
+def verify_bundle(
+    bundle_path: Path,
+    *,
+    trust_store: Path | None = None,
+    public_key_pem: bytes | None = None,
+    require_signature: bool = False,
+) -> dict[str, object]:
+    """Verify an exported ``ctxproof-bundle-v1`` archive offline."""
+    return verify_verification_bundle(
+        bundle_path,
+        trust_store=trust_store,
+        public_key_pem=public_key_pem,
+        require_signature=require_signature,
+    )
 
 
 def verify_manifest(

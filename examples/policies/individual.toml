@@ -1,0 +1,16 @@
+# Individual Developer Baseline Policy (v2.2)
+schema = 1
+
+[policy]
+id = "individual-developer"
+description = "Practical local verification policy for solo developers checking changes offline."
+fail_on = "error"
+required_rules = ["SP001", "SEC001", "SEC002", "AST001", "QLT001"]
+forbidden_suppressions = ["SP001", "SEC001", "SEC002"]
+allow_execution = false
+require_sandbox = false
+require_signature = false
+require_fresh_evidence = true
+max_files = 40
+max_lines = 2500
+block_config_weakening = true

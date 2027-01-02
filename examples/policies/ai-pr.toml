@@ -1,0 +1,19 @@
+# Agent-Generated Pull Request Verification Policy (v2.2)
+schema = 1
+
+[policy]
+id = "agent-generated-pr"
+description = "Restricts automated patches from silencing tests, editing workflows/security paths silently, or claiming unverified completion."
+fail_on = "warning"
+required_rules = ["SP001", "SEC001", "SEC002", "AST001", "AST003", "AST004", "TST002", "TST003", "TST004", "DEP002", "QLT001"]
+forbidden_suppressions = ["SP001", "SEC001", "SEC002", "TST002", "TST003", "TST004"]
+forbidden_findings = ["SP001", "SEC001", "SEC002", "AST001", "QLT001"]
+allow_execution = false
+require_fresh_evidence = true
+require_complete_coverage = true
+required_claims = ["scope_respected", "no_findings"]
+forbidden_paths = [".github/workflows/**", "*.pem", "*.key", ".env*"]
+max_files = 15
+max_lines = 600
+max_risk_score = 60
+block_config_weakening = true

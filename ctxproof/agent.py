@@ -41,6 +41,16 @@ MAX_COMMAND_TIMEOUT = 300
 DEFAULT_COMMAND_TIMEOUT = 120
 MAX_OUTPUT_TEXT = DEFAULT_BUDGET.max_file_bytes
 
+VERIFICATION_STATES: tuple[str, ...] = (
+    "VERIFIED",
+    "PARTIALLY_VERIFIED",
+    "FAILED",
+    "INCONCLUSIVE",
+    "UNVERIFIABLE",
+    "POLICY_VIOLATION",
+    "NOT_APPLICABLE",
+)
+
 CLAIM_KINDS: tuple[str, ...] = (
     "file_changed",
     "file_exists",
@@ -185,6 +195,10 @@ class ClaimResult:
     status: str  # verified | refuted | unverified
     reason: str
     evidence: dict[str, object]
+    state: str = "INCONCLUSIVE"
+    evidence_source: str = "repository"
+    confidence_limitations: str = ""
+    remediation: str = ""
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -193,7 +207,11 @@ class ClaimResult:
             "statement": self.statement,
             "required": self.required,
             "status": self.status,
+            "state": self.state,
             "reason": self.reason,
+            "evidence_source": self.evidence_source,
+            "confidence_limitations": self.confidence_limitations,
+            "remediation": self.remediation,
             "evidence": self.evidence,
         }
 
@@ -205,6 +223,26 @@ class VerificationResult:
     contract_sha256: str
     verdict: str  # verified | failed | unverified
     claims: tuple[ClaimResult, ...]
+    verification_state: str = ""
+
+    @property
+    def effective_state(self) -> str:
+        if self.verification_state in VERIFICATION_STATES:
+            return self.verification_state
+        required = [c for c in self.claims if c.required]
+        if any(c.status == "refuted" for c in required):
+            return "FAILED"
+        unv_req = [c for c in required if c.status == "unverified"]
+        if unv_req:
+            if all(c.state == "UNVERIFIABLE" for c in unv_req):
+                return "UNVERIFIABLE"
+            return "INCONCLUSIVE"
+        optional_bad = [
+            c for c in self.claims if not c.required and c.status != "verified" and c.state != "NOT_APPLICABLE"
+        ]
+        if optional_bad:
+            return "PARTIALLY_VERIFIED"
+        return "VERIFIED"
 
     @property
     def counts(self) -> dict[str, int]:
@@ -222,6 +260,7 @@ class VerificationResult:
                 "sha256": self.contract_sha256,
             },
             "verdict": self.verdict,
+            "verification_state": self.effective_state,
             "summary": {
                 **self.counts,
                 "total": len(self.claims),
@@ -553,12 +592,42 @@ def _glob_match(path: str, pattern: str | None) -> bool:
     return fnmatch.fnmatch(path, pattern)
 
 
+def _claim_limitations(kind: str, evidence: dict[str, object]) -> str:
+    ev_kind = str(evidence.get("kind", ""))
+    if kind == "test_passes":
+        if evidence.get("report_source") == "exit_code_only":
+            return "Command produced exit code only without structured test case evidence."
+        return "Verifies test results reported by the executed test runner; cannot prove total business-logic completeness."
+    if ev_kind == "syntax-aware":
+        return "Verified using lexical tokenizer + syntax-aware extraction; full semantic typechecking is not performed."
+    if ev_kind == "line-pattern":
+        return "Verified using text-pattern extraction rather than an AST or compiler."
+    if ev_kind == "ast":
+        return "Verified via Python standard-library AST parsing; dynamic runtime behavior is not executed."
+    return "Deterministic inspection of repository diff, manifests, or configuration state."
+
+
 def _result(
     claim: ClaimSpec,
     status: str,
     reason: str,
     evidence: dict[str, object],
 ) -> ClaimResult:
+    ev_kind = str(evidence.get("kind", "repository"))
+    if status == "verified":
+        state = "VERIFIED"
+        remediation = ""
+    elif status == "refuted":
+        state = "FAILED"
+        remediation = f"Resolve refuted claim '{claim.id}' ({claim.kind}): {reason}"
+    else:
+        if ev_kind in {"unsupported", "none"} or "unsupported" in reason.lower() or "no symbol extractor" in reason.lower():
+            state = "UNVERIFIABLE"
+        elif not claim.required and ("not permitted" in reason.lower() or "not applicable" in reason.lower()):
+            state = "INCONCLUSIVE"
+        else:
+            state = "INCONCLUSIVE"
+        remediation = f"Supply verifiable evidence for claim '{claim.id}': {reason}"
     return ClaimResult(
         id=claim.id,
         kind=claim.kind,
@@ -567,6 +636,10 @@ def _result(
         status=status,
         reason=reason,
         evidence=evidence,
+        state=state,
+        evidence_source=ev_kind or "repository",
+        confidence_limitations=_claim_limitations(claim.kind, evidence),
+        remediation=remediation,
     )
 
 
@@ -609,6 +682,25 @@ def _check_symbol_defined(claim: ClaimSpec, reader: _EngineReader) -> ClaimResul
                 "symbol": symbol,
                 "found": found,
                 "line": symbols.get(symbol),
+            },
+        )
+    from . import lang_parsers
+
+    lang = lang_parsers.detect_language(path)
+    if lang not in {"unknown", "python"}:
+        syn = lang_parsers.analyze_syntax(path, text)
+        sym_names = {s.name: s.line for s in syn.symbols}
+        found = symbol in sym_names
+        return _result(
+            claim,
+            "verified" if found else "refuted",
+            f"symbol '{symbol}' {'found' if found else 'not found'} via {syn.language} syntax-aware extractor",
+            {
+                "kind": "syntax-aware",
+                "path": path,
+                "symbol": symbol,
+                "found": found,
+                "line": sym_names.get(symbol),
             },
         )
     if supports_symbol_extraction(path):
@@ -688,12 +780,55 @@ def _check_symbol_removed(claim: ClaimSpec, reader: _EngineReader) -> ClaimResul
 
 def _check_signature_or_api(claim: ClaimSpec, reader: _EngineReader) -> ClaimResult:
     path = claim.path or ""
+    from . import lang_parsers
+
     ext = suffix(path)
+    lang = lang_parsers.detect_language(path)
     if ext not in {".py", ".pyi"}:
+        if lang not in {"unknown", "python"}:
+            old_text = reader.read_head(path)
+            new_text = reader.read(path)
+            if old_text is None or new_text is None:
+                return _result(
+                    claim,
+                    "unverified",
+                    "both HEAD and working-tree versions are needed for syntax-aware API comparison",
+                    {"kind": "syntax-aware", "path": path},
+                )
+            old_syn = lang_parsers.analyze_syntax(path, old_text)
+            new_syn = lang_parsers.analyze_syntax(path, new_text)
+            diff = lang_parsers.compare_syntax_apis(old_syn, new_syn)
+            if claim.kind == "signature_changed":
+                target = claim.symbol or ""
+                old_map = {str(item["name"]): item for item in old_syn.api_signatures}
+                new_map = {str(item["name"]): item for item in new_syn.api_signatures}
+                if target not in new_map:
+                    return _result(
+                        claim,
+                        "refuted",
+                        f"function '{target}' is missing in current '{path}'",
+                        {"kind": "syntax-aware", "path": path, "symbol": target},
+                    )
+                changed = target not in old_map or old_map[target].get("signature") != new_map[target].get("signature")
+                return _result(
+                    claim,
+                    "verified" if changed else "refuted",
+                    f"{new_syn.language} symbol '{target}' signature {'changed' if changed else 'did not change'}",
+                    {"kind": "syntax-aware", "path": path, "symbol": target, "changed": changed},
+                )
+            breaking = list(diff["removed"]) + list(diff["signature_changed"])  # type: ignore[arg-type]
+            return _result(
+                claim,
+                "verified" if bool(diff["compatible"]) else "refuted",
+                f"public {new_syn.language} API preserved (syntax-aware)"
+                if bool(diff["compatible"])
+                else f"breaking syntax API changes: {', '.join(str(x) for x in breaking[:4])}",
+                {"kind": "syntax-aware", "path": path, **diff},
+            )
         return _result(
             claim,
             "unverified",
-            f"AST signature/API analysis is available for Python only (got '{ext or 'extensionless'}')",
+            f"AST/syntax API analysis is unavailable for '{ext or 'extensionless'}'",
             {"kind": "unsupported", "path": path},
         )
     old_text = reader.read_head(path)
@@ -914,10 +1049,15 @@ def _check_test_passes(
             evidence,
         )
     if evidence.get("contradictory"):
+        reason_msg = (
+            "test report has contradictory or fabricated counts / conflicting test outcomes"
+            if evidence.get("count_mismatch")
+            else "test execution returned exit 0 despite recorded failing/error tests"
+        )
         return _result(
             claim,
             "refuted",
-            "test execution returned exit 0 despite recorded failing/error tests",
+            reason_msg,
             evidence,
         )
     if exit_code != 0:

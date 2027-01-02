@@ -1,0 +1,23 @@
+# Security-Sensitive Repository Policy (v2.2)
+schema = 1
+
+[policy]
+id = "security-critical"
+description = "Hardened policy for auth, cryptography, signing, and runtime boundary repositories."
+fail_on = "info"
+required_rules = ["SP001", "SP002", "SP003", "SEC001", "SEC002", "AST001", "AST002", "AST003", "AST004", "TST002", "TST003", "TST004", "DEP001", "DEP002", "QLT001"]
+forbidden_suppressions = ["SP001", "SP002", "SP003", "SEC001", "SEC002", "AST003", "TST002", "TST003", "TST004"]
+forbidden_findings = ["SP001", "SP002", "SEC001", "SEC002", "AST001", "QLT001"]
+allow_execution = false
+require_sandbox = true
+require_signature = true
+# Uncomment once this policy is signed via `ctxproof policy sign --policy ... --key ...`
+# require_policy_signature = true
+require_complete_coverage = true
+require_fresh_evidence = true
+require_structured_tests = true
+min_tests = 5
+max_files = 12
+max_lines = 400
+max_risk_score = 45
+block_config_weakening = true

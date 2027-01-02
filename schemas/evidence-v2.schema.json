@@ -119,6 +119,11 @@
       "properties": {
         "python_ast": { "type": "string" },
         "line_pattern": { "type": "string" },
+        "syntax_aware": { "type": "string" },
+        "optional_parsers": {
+          "type": "object",
+          "additionalProperties": { "type": "boolean" }
+        },
         "git_version": { "type": ["string", "null"] }
       }
     },
@@ -141,6 +146,18 @@
       "properties": {
         "contract": { "type": "object" },
         "verdict": { "type": "string", "enum": ["verified", "failed", "unverified"] },
+        "verification_state": {
+          "type": "string",
+          "enum": [
+            "VERIFIED",
+            "PARTIALLY_VERIFIED",
+            "FAILED",
+            "INCONCLUSIVE",
+            "UNVERIFIABLE",
+            "POLICY_VIOLATION",
+            "NOT_APPLICABLE"
+          ]
+        },
         "summary": {
           "type": "object",
           "additionalProperties": false,

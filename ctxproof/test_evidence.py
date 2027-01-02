@@ -50,10 +50,17 @@ def parse_junit_xml_report(
     errors = 0
     skipped = 0
     cases: list[dict[str, str]] = []
+    seen_cases: dict[str, str] = {}
+    duplicates: list[str] = []
+    conflicts: list[str] = []
+    attribute_mismatch = False
 
     for suite in suites:
         suite_cases = list(suite.findall("testcase"))
         if suite_cases:
+            s_failed = 0
+            s_errors = 0
+            s_skipped = 0
             for case in suite_cases:
                 total += 1
                 name = clean_inline(
@@ -61,24 +68,45 @@ def parse_junit_xml_report(
                 )
                 if case.find("failure") is not None:
                     failed += 1
+                    s_failed += 1
                     status = "failed"
                 elif case.find("error") is not None:
                     errors += 1
+                    s_errors += 1
                     status = "error"
                 elif case.find("skipped") is not None:
                     skipped += 1
+                    s_skipped += 1
                     status = "skipped"
                 else:
                     passed += 1
                     status = "passed"
+                if name in seen_cases:
+                    if name not in duplicates:
+                        duplicates.append(name)
+                    if seen_cases[name] != status and name not in conflicts:
+                        conflicts.append(name)
+                else:
+                    seen_cases[name] = status
                 if len(cases) < _MAX_RECORDED_CASES:
                     cases.append({"name": name, "status": status})
+            decl_tests = suite.get("tests")
+            decl_fail = suite.get("failures")
+            decl_err = suite.get("errors")
+            if decl_tests is not None and decl_tests.isdigit() and int(decl_tests) != len(suite_cases):
+                attribute_mismatch = True
+            if decl_fail is not None and decl_fail.isdigit() and int(decl_fail) != s_failed:
+                attribute_mismatch = True
+            if decl_err is not None and decl_err.isdigit() and int(decl_err) != s_errors:
+                attribute_mismatch = True
         else:
             # Fallback to testsuite attributes only when no <testcase> elements exist.
             t = int(suite.get("tests", "0") or 0)
             f = int(suite.get("failures", "0") or 0)
             e = int(suite.get("errors", "0") or 0)
             s = int(suite.get("skipped", "0") or 0)
+            if f + e + s > t:
+                attribute_mismatch = True
             total += max(0, t)
             failed += max(0, f)
             errors += max(0, e)
@@ -95,6 +123,9 @@ def parse_junit_xml_report(
         "tests_skipped": skipped,
         "test_errors": errors,
         "test_cases": cases,
+        "duplicate_cases": duplicates[:50],
+        "conflicting_cases": conflicts[:50],
+        "attribute_mismatch": attribute_mismatch,
         "report_source": "structured_file",
     }
 
@@ -112,6 +143,9 @@ def parse_tap_report(text: str) -> dict[str, object] | None:
     failed = 0
     skipped = 0
     cases: list[dict[str, str]] = []
+    seen_cases: dict[str, str] = {}
+    duplicates: list[str] = []
+    conflicts: list[str] = []
     for match in case_matches:
         outcome = match.group(1).lower()
         rest = clean_inline(match.group(2))
@@ -127,11 +161,22 @@ def parse_tap_report(text: str) -> dict[str, object] | None:
         else:
             failed += 1
             status = "failed"
+        cleaned_rest = re.sub(r"^\d+\s*(?:-\s*)?", "", rest).strip()
+        cleaned_rest = re.sub(r"\s*#\s*(?:SKIP|TODO).*$", "", cleaned_rest, flags=re.IGNORECASE).strip()
+        case_name = cleaned_rest or f"case-{len(cases)+1}"
+        if case_name in seen_cases:
+            if case_name not in duplicates:
+                duplicates.append(case_name)
+            if seen_cases[case_name] != status and case_name not in conflicts:
+                conflicts.append(case_name)
+        else:
+            seen_cases[case_name] = status
         if len(cases) < _MAX_RECORDED_CASES:
-            cases.append({"name": rest or f"case-{len(cases)+1}", "status": status})
+            cases.append({"name": case_name, "status": status})
 
     discovered = planned if planned is not None else len(case_matches)
     executed = passed + failed
+    attribute_mismatch = planned is not None and planned != len(case_matches)
     return {
         "framework": "tap",
         "tests_discovered": discovered,
@@ -141,6 +186,9 @@ def parse_tap_report(text: str) -> dict[str, object] | None:
         "tests_skipped": skipped,
         "test_errors": 0,
         "test_cases": cases,
+        "duplicate_cases": duplicates[:50],
+        "conflicting_cases": conflicts[:50],
+        "attribute_mismatch": attribute_mismatch,
         "report_source": "stdout_summary",
     }
 
@@ -307,21 +355,43 @@ def run_and_collect_test_evidence(
     if parsed is None:
         parsed = parse_stdout_test_summary(combined)
 
+    tests_discovered = parsed.get("tests_discovered")
     tests_executed = parsed.get("tests_executed")
+    tests_passed = parsed.get("tests_passed")
     tests_failed = parsed.get("tests_failed")
+    tests_skipped = parsed.get("tests_skipped")
     test_errors = parsed.get("test_errors")
 
     empty_suite = (
         (isinstance(tests_executed, int) and tests_executed == 0)
         or (parsed.get("framework") == "pytest" and exec_res.exit_code == 5)
     )
-    contradictory = False
+    count_mismatch = bool(parsed.get("attribute_mismatch")) or bool(parsed.get("conflicting_cases"))
+    if (
+        isinstance(tests_discovered, int)
+        and isinstance(tests_passed, int)
+        and isinstance(tests_failed, int)
+        and isinstance(test_errors, int)
+        and isinstance(tests_skipped, int)
+    ):
+        if tests_passed + tests_failed + test_errors + tests_skipped > tests_discovered:
+            count_mismatch = True
+    if (
+        isinstance(tests_executed, int)
+        and isinstance(tests_passed, int)
+        and isinstance(tests_failed, int)
+        and isinstance(test_errors, int)
+    ):
+        if tests_passed + tests_failed + test_errors != tests_executed:
+            count_mismatch = True
+
+    contradictory = count_mismatch
     if exec_res.exit_code == 0 and (
         (isinstance(tests_failed, int) and tests_failed > 0)
         or (isinstance(test_errors, int) and test_errors > 0)
     ):
         contradictory = True
-    if exec_res.timed_out:
+    if exec_res.timed_out and not count_mismatch:
         contradictory = False
 
     return {
@@ -339,13 +409,16 @@ def run_and_collect_test_evidence(
         "report_source": parsed.get("report_source", "exit_code_only"),
         "report_path": posix(report_path) if report_path else None,
         "report_digest": report_digest,
-        "tests_discovered": parsed.get("tests_discovered"),
+        "tests_discovered": tests_discovered,
         "tests_executed": tests_executed,
-        "tests_passed": parsed.get("tests_passed"),
+        "tests_passed": tests_passed,
         "tests_failed": tests_failed,
-        "tests_skipped": parsed.get("tests_skipped"),
+        "tests_skipped": tests_skipped,
         "test_errors": test_errors,
         "test_cases": parsed.get("test_cases", []),
+        "duplicate_cases": parsed.get("duplicate_cases", []),
+        "conflicting_cases": parsed.get("conflicting_cases", []),
+        "count_mismatch": count_mismatch,
         "empty_suite": empty_suite,
         "stale_report": stale_report,
         "malformed_report": malformed_report,

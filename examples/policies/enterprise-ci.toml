@@ -1,0 +1,22 @@
+# Enterprise CI/CD Strict Verification Policy (v2.2)
+schema = 1
+
+[policy]
+id = "enterprise-cicd"
+description = "High-assurance CI gate requiring signed manifests, structured tests, sandboxed execution, and complete coverage."
+fail_on = "warning"
+required_rules = ["SP001", "SP002", "SP003", "SEC001", "SEC002", "AST001", "AST003", "AST004", "TST002", "TST003", "TST004", "DEP002", "QLT001"]
+forbidden_suppressions = ["SP001", "SP002", "SEC001", "SEC002", "TST003", "TST004"]
+forbidden_findings = ["SP001", "SEC001", "SEC002", "AST001", "QLT001"]
+allow_execution = true
+require_sandbox = true
+require_signature = true
+require_complete_coverage = true
+require_fresh_evidence = true
+require_structured_tests = true
+min_tests = 1
+required_claims = ["no_findings", "scope_respected", "test_passes"]
+max_files = 20
+max_lines = 1000
+max_risk_score = 55
+block_config_weakening = true
